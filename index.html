@@ -1,0 +1,1612 @@
+<!doctype html>
+<html>
+<head>
+<link rel="manifest" href="/manifest.json">
+<meta charset="utf-8">
+<meta name="theme-color" content="#000000">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Crash Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A 3D airplane crash sandbox that runs in the browser. A soft-body airliner bends, crumples and tears apart as it hits breakable buildings and deformable dirt. Pick a scenario or fly the plane yourself with touch controls, then watch the wreck from chase, orbit or trackside cameras. Like a BeamNG-style crash simulator or a plane crash game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* layout: full-bleed 3D canvas, HUD top-left, camera buttons top-right, flight controls bottom corners */
+:root {
+  --bg: #0b0f14; --panel: rgba(11, 15, 20, 0.74); --line: rgba(255, 255, 255, 0.14); --fg: #eef2f6; --muted: #9aa7b4;
+  --accent: #ff7a1a; --warn: #ff4d3a; --ok: #6ad39a;
+  --disp: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif; --body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+[hidden] { display: none !important; }
+body[data-mode="menu"] #tools, body[data-mode="menu"] #hud { display: none; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 14px/1.4 var(--body); position: relative; overflow: hidden; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; background: var(--bg); }
+.ui { position: absolute; inset: 0; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); pointer-events: none; }
+.ui > * { pointer-events: auto; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#hud { position: absolute; top: 10px; left: max(16px, env(safe-area-inset-left, 0px)); display: grid; grid-template-columns: repeat(5, auto); gap: 4px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; pointer-events: none; }
+#hud div { min-width: 0; }
+#hud small { display: block; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+#hud b { font: 600 24px/1 var(--disp); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+#hud i { font: 500 11px var(--body); color: var(--muted); font-style: normal; margin-left: 2px; }
+#hud [data-low="1"] b { color: var(--warn); }
+
+#tools { position: absolute; top: 10px; right: max(16px, env(safe-area-inset-right, 0px)); display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 52%; }
+#tools button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font: 600 13px var(--body); min-height: 38px; }
+#tools button[data-on="1"] { background: var(--accent); color: #1a0e04; border-color: var(--accent); }
+
+#ctl { position: absolute; left: max(16px, env(safe-area-inset-left, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }
+#ctl > * { pointer-events: auto; }
+body:not([data-mode="fly"]) #ctl { display: none; }
+#stick { position: relative; width: 150px; height: 150px; border-radius: 50%; background: rgba(11, 15, 20, 0.45); border: 1.5px solid var(--line); touch-action: none; }
+#stick::before, #stick::after { content: ""; position: absolute; background: var(--line); }
+#stick::before { left: 50%; top: 12px; bottom: 12px; width: 1px; }
+#stick::after { top: 50%; left: 12px; right: 12px; height: 1px; }
+#knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: var(--accent); border: 3px solid rgba(255, 255, 255, 0.7); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5); }
+#right { display: flex; align-items: flex-end; gap: 12px; }
+.yaw { display: flex; flex-direction: column; gap: 8px; }
+.yaw button { width: 62px; height: 62px; border-radius: 50%; background: rgba(11, 15, 20, 0.55); border: 1.5px solid var(--line); font: 700 12px var(--disp); letter-spacing: 0.1em; touch-action: none; }
+.yaw button:active { background: var(--accent); color: #1a0e04; }
+#tw { position: relative; width: 52px; height: 170px; }
+#thr { position: absolute; left: -59px; top: 59px; width: 170px; height: 52px; transform: rotate(-90deg); accent-color: var(--accent); touch-action: none; margin: 0; }
+#tw small { position: absolute; bottom: -2px; left: 0; right: 0; text-align: center; font-size: 10px; letter-spacing: 0.12em; color: var(--muted); }
+#tw { margin-bottom: 14px; }
+
+#menu { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: flex-start; padding: 0 max(16px, env(safe-area-inset-left, 0px)) 22px; background: linear-gradient(to top, rgba(6, 9, 13, 0.92) 0%, rgba(6, 9, 13, 0.55) 45%, rgba(6, 9, 13, 0) 75%); }
+#menu .in { width: min(520px, 100%); }
+#menu .tag { font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+#menu h1 { font: 700 clamp(48px, 13vw, 84px)/0.9 var(--disp); text-transform: uppercase; margin: 6px 0 14px; letter-spacing: 0.01em; text-wrap: balance; }
+#list { display: grid; gap: 6px; }
+.sc { display: grid; grid-template-columns: 1fr; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; }
+.sc b { font: 600 19px/1.1 var(--disp); letter-spacing: 0.03em; text-transform: uppercase; }
+.sc span { color: var(--muted); font-size: 13px; }
+.sc:hover, .sc:active { border-color: var(--accent); }
+#menu p { color: var(--muted); font-size: 12px; margin: 12px 0 0; max-width: 60ch; }
+#fail { position: absolute; left: 16px; right: 16px; top: 40%; background: var(--panel); border: 1px solid var(--warn); border-radius: 6px; padding: 16px; }
+@media (max-width: 640px) and (orientation: portrait) { #hud { grid-template-columns: repeat(3, auto); } #hud b { font-size: 21px; } #tools { top: 112px; left: max(16px, env(safe-area-inset-left, 0px)); right: auto; max-width: none; justify-content: flex-start; } #tools button { min-height: 34px; padding: 6px 10px; font-size: 12px; } }
+@media (max-height: 520px) { #menu h1 { font-size: 44px; margin-bottom: 8px; } .sc { padding: 6px 12px; } #stick { width: 120px; height: 120px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* landscape-first: compact HUD, smaller controls, two-column menu on short screens */
+@media (orientation: landscape) and (max-height: 560px) {
+  #hud { top: 8px; gap: 2px 12px; padding: 6px 10px; }
+  #hud b { font-size: 20px; } #hud small { font-size: 9px; }
+  #tools { top: 8px; gap: 5px; max-width: none; flex-wrap: nowrap; }
+  #tools button { min-height: 34px; padding: 6px 10px; font-size: 12px; }
+  #ctl { bottom: 8px; }
+  #stick { width: 124px; height: 124px; } #knob { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
+  .yaw { flex-direction: row; } .yaw button { width: 52px; height: 52px; font-size: 11px; }
+  #tw { height: 128px; margin-bottom: 6px; } #thr { width: 128px; top: 38px; left: -38px; }
+  #menu { align-items: center; padding-bottom: 0; background: linear-gradient(to right, rgba(6, 9, 13, 0.9) 0%, rgba(6, 9, 13, 0.6) 60%, rgba(6, 9, 13, 0.15) 100%); }
+  #menu .in { width: min(940px, 100%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 4px 28px; align-items: center; }
+  #menu .tag { grid-column: 1; } #menu h1 { grid-column: 1; font-size: clamp(40px, 11vh, 72px); margin: 0 0 6px; }
+  #menu p { grid-column: 1; margin: 0; font-size: 11px; }
+  #list { grid-column: 2; grid-row: 1 / span 3; max-height: calc(100vh - 28px); overflow-y: auto; }
+  .sc { padding: 7px 12px; } .sc b { font-size: 17px; } .sc span { font-size: 12px; }
+}
+@media (orientation: landscape) and (max-width: 760px) and (max-height: 560px) {
+  #hud { grid-template-columns: repeat(5, auto); gap: 2px 9px; padding: 5px 8px; } #hud b { font-size: 17px; } #hud i { display: none; }
+  #tools button { padding: 6px 8px; }
+}
+#rot { position: absolute; inset: 0; z-index: 20; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: rgba(6, 9, 13, 0.94); text-align: center; padding: 24px; }
+#rot .ph { width: 54px; height: 92px; border: 3px solid var(--fg); border-radius: 10px; position: relative; animation: turn 2.4s ease-in-out infinite; }
+#rot .ph::after { content: ""; position: absolute; left: 50%; bottom: 6px; width: 16px; height: 3px; margin-left: -8px; background: var(--fg); border-radius: 2px; }
+#rot b { font: 700 30px/1 var(--disp); text-transform: uppercase; letter-spacing: 0.03em; }
+#rot span { color: var(--muted); max-width: 30ch; }
+#rot button { background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; color: var(--muted); font-size: 12px; }
+@keyframes turn { 0%, 25% { transform: rotate(0deg); } 65%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (max-width: 760px) { body:not([data-rot="skip"]) #rot { display: flex; } }
+@media (prefers-reduced-motion: reduce) { #rot .ph { animation: none; transform: rotate(-90deg); } }
+
+</style>
+<canvas id="gl"></canvas>
+<div class="ui">
+  <div id="hud" hidden>
+    <div><small>Speed</small><b id="hSpd">0</b><i>km/h</i></div>
+    <div><small>Altitude</small><b id="hAlt">0</b><i>m</i></div>
+    <div><small>Structure</small><b id="hInt">100%</b></div>
+    <div><small>Blocks lost</small><b id="hBlk">0</b></div>
+    <div><small>Soil moved</small><b id="hSoil">0</b><i>m³</i></div>
+  </div>
+  <div id="tools">
+    <button id="bCam" type="button">Chase</button>
+    <button id="bSlow" type="button" data-on="0">Slow-mo</button>
+    <button id="bReset" type="button">Restart</button>
+    <button id="bMenu" type="button">Menu</button>
+  </div>
+  <div id="ctl">
+    <div id="stick"><div id="knob"></div></div>
+    <div id="right">
+      <div class="yaw"><button id="yL" type="button">RUD L</button><button id="yR" type="button">RUD R</button></div>
+      <div id="tw"><input id="thr" type="range" min="0" max="100" value="50" aria-label="Throttle"><small>THR</small></div>
+    </div>
+  </div>
+  <div id="menu">
+    <div class="in">
+      <div class="tag">Soft-body crash simulator</div>
+      <h1>Crash Lab</h1>
+      <div id="list"></div>
+      <p>The airliner is made of beams that bend, crumple and tear. Buildings break into blocks and collapse when their supports go, and the dirt gets dug, thrown and piled up. Drag to look around. On a keyboard use arrows or WASD, Q/E rudder, Shift/Ctrl throttle, C camera, T slow-mo, R restart.</p>
+    </div>
+  </div>
+  <div id="rot"><div class="ph"></div><b>Turn your phone sideways</b><span>Crash Lab plays best in landscape. The flight controls sit in the bottom corners.</span><button id="rotSkip" type="button">Play in portrait anyway</button></div>
+  <div id="fail" hidden>This page needs WebGL 2, which this browser does not provide.</div>
+</div>
+<script>
+(function(){
+'use strict';
+/* ===== CORE: math, particles, constraint solver (position-based dynamics) ===== */
+const G = 9.81;
+let _s = 1337;
+function rnd() { _s = (Math.imul(_s, 1664525) + 1013904223) >>> 0; return _s / 4294967296; }
+function rr(a, b) { return a + (b - a) * rnd(); }
+function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+function smooth(a, b, v) { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
+
+// quaternions [x,y,z,w]
+function qmul(a, b) {
+  return [a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1], a[3]*b[1]-a[0]*b[2]+a[1]*b[3]+a[2]*b[0],
+          a[3]*b[2]+a[0]*b[1]-a[1]*b[0]+a[2]*b[3], a[3]*b[3]-a[0]*b[0]-a[1]*b[1]-a[2]*b[2]];
+}
+function qaxis(x, y, z, ang) { const s = Math.sin(ang / 2); return [x * s, y * s, z * s, Math.cos(ang / 2)]; }
+function qnorm(q) { const l = 1 / Math.hypot(q[0], q[1], q[2], q[3]); return [q[0]*l, q[1]*l, q[2]*l, q[3]*l]; }
+function qrot(q, x, y, z) {
+  const qx = q[0], qy = q[1], qz = q[2], qw = q[3];
+  const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+  return [x + qw * tx + (qy * tz - qz * ty), y + qw * ty + (qz * tx - qx * tz), z + qw * tz + (qx * ty - qy * tx)];
+}
+
+// particles
+const MAXP = 1500, MAXC = 14000;
+const X = new Float32Array(MAXP * 3), PX = new Float32Array(MAXP * 3), V = new Float32Array(MAXP * 3);
+const IM = new Float32Array(MAXP), RAD = new Float32Array(MAXP), DMG = new Float32Array(MAXP), BURN = new Float32Array(MAXP);
+let NP = 0;
+function addParticle(x, y, z, m, r) {
+  const i = NP++, p = i * 3;
+  X[p] = PX[p] = x; X[p+1] = PX[p+1] = y; X[p+2] = PX[p+2] = z;
+  V[p] = V[p+1] = V[p+2] = 0;
+  IM[i] = m > 0 ? 1 / m : 0; RAD[i] = r; DMG[i] = 0; BURN[i] = 0;
+  return i;
+}
+
+// constraints: distance beams with plastic yield and tearing
+const CA = new Int32Array(MAXC), CB = new Int32Array(MAXC), CAX = new Uint8Array(MAXC);
+const CR = new Float32Array(MAXC), CR0 = new Float32Array(MAXC), CK = new Float32Array(MAXC);
+const CYT = new Float32Array(MAXC), CYC = new Float32Array(MAXC), CMX = new Float32Array(MAXC), CKD = new Float32Array(MAXC);
+const CL = new Uint8Array(MAXC);
+let NC = 0;
+let supportDirty = false;
+let STR = 0.5;                    // global metal strength knob (lower = more fragile)
+const brokenQ = [];            // constraint ids broken since last frame
+const edgeMap = new Map();
+
+function addC(a, b, k, yt, yc, mx, ax, kd) {
+  const c = NC++;
+  CA[c] = a; CB[c] = b; CK[c] = k; CYT[c] = yt; CYC[c] = yc; CMX[c] = mx;
+  CAX[c] = ax === undefined ? 255 : ax; CKD[c] = kd || 0;
+  const a3 = a * 3, b3 = b * 3;
+  const l = Math.hypot(X[b3]-X[a3], X[b3+1]-X[a3+1], X[b3+2]-X[a3+2]);
+  CR[c] = CR0[c] = l; CL[c] = 1;
+  edgeMap.set(a < b ? a * 4096 + b : b * 4096 + a, c);
+  return c;
+}
+function edgeId(a, b) { const c = edgeMap.get(a < b ? a * 4096 + b : b * 4096 + a); return c === undefined ? -1 : c; }
+
+function solveC() {
+  for (let c = 0; c < NC; c++) {
+    if (!CL[c]) continue;
+    const a = CA[c], b = CB[c], w = IM[a] + IM[b];
+    if (w === 0) continue;
+    const a3 = a * 3, b3 = b * 3;
+    const dx = X[b3] - X[a3], dy = X[b3+1] - X[a3+1], dz = X[b3+2] - X[a3+2];
+    const l = Math.sqrt(dx*dx + dy*dy + dz*dz);
+    if (l < 1e-6) continue;
+    const s = (l - CR[c]) / (l * w) * CK[c];
+    const sa = s * IM[a], sb = s * IM[b];
+    X[a3] += dx * sa; X[a3+1] += dy * sa; X[a3+2] += dz * sa;
+    X[b3] -= dx * sb; X[b3+1] -= dy * sb; X[b3+2] -= dz * sb;
+  }
+}
+
+function breakC(c) {
+  CL[c] = 0;
+  brokenQ.push(c);
+  if (CAX[c] < 6) supportDirty = true;
+  const a = CA[c], b = CB[c];
+  DMG[a] = Math.min(1, DMG[a] + 0.25); DMG[b] = Math.min(1, DMG[b] + 0.25);
+}
+
+// plastic deformation (permanent bend / crumple) and tearing, once per substep
+function updatePlastic() {
+  for (let c = 0; c < NC; c++) {
+    if (!CL[c]) continue;
+    const a3 = CA[c] * 3, b3 = CB[c] * 3;
+    const dx = X[b3] - X[a3], dy = X[b3+1] - X[a3+1], dz = X[b3+2] - X[a3+2];
+    const l = Math.sqrt(dx*dx + dy*dy + dz*dz), r = CR[c];
+    if (l > (1 + (CMX[c] - 1) * STR) * CR0[c] || (CKD[c] > 0 && l < CR0[c] * 0.3)) { breakC(c); continue; }
+    const yt = CYT[c] * STR, yc = CYC[c] * STR;
+    if (l > r * (1 + yt)) {
+      const d = l / (1 + yt) - r;
+      CR[c] = r + d * 0.3;
+      const k = d / CR0[c] * 2;
+      DMG[CA[c]] = Math.min(1, DMG[CA[c]] + k); DMG[CB[c]] = Math.min(1, DMG[CB[c]] + k);
+    } else if (l < r * (1 - yc)) {
+      const d = r - l / (1 - yc);
+      CR[c] = Math.max(CR0[c] * 0.3, r - d * 0.3);
+      const k = d / CR0[c] * 2;
+      DMG[CA[c]] = Math.min(1, DMG[CA[c]] + k); DMG[CB[c]] = Math.min(1, DMG[CB[c]] + k);
+    }
+  }
+}
+
+// internal damping: removes relative velocity along each beam (metal does not ring)
+function dampC() {
+  for (let c = 0; c < NC; c++) {
+    const kd = CKD[c];
+    if (kd === 0 || !CL[c]) continue;
+    const a = CA[c], b = CB[c], w = IM[a] + IM[b];
+    if (w === 0) continue;
+    const a3 = a * 3, b3 = b * 3;
+    const dx = X[b3] - X[a3], dy = X[b3+1] - X[a3+1], dz = X[b3+2] - X[a3+2];
+    const l = Math.sqrt(dx*dx + dy*dy + dz*dz);
+    if (l < 1e-6) continue;
+    const nx = dx / l, ny = dy / l, nz = dz / l;
+    const rv = (V[b3] - V[a3]) * nx + (V[b3+1] - V[a3+1]) * ny + (V[b3+2] - V[a3+2]) * nz;
+    const j = rv * kd / w;
+    V[a3] += nx * j * IM[a]; V[a3+1] += ny * j * IM[a]; V[a3+2] += nz * j * IM[a];
+    V[b3] -= nx * j * IM[b]; V[b3+1] -= ny * j * IM[b]; V[b3+2] -= nz * j * IM[b];
+  }
+}
+
+/* ===== PLANE: soft-body airliner built from nodes + beams ===== */
+let PLN = 0;                 // number of plane nodes
+let LOC = new Float32Array(0); // rest positions (local)
+let ENG = [], FUEL = [], GEAR = [];
+let NOSE = 0;
+const FK = 12, FR = 20;      // nodes per ring, rings
+let TRI = [], TRC = [], TRE = [], TRDONE = [], TSM = [];
+const CLR = {
+  white: [0.94, 0.95, 0.97], blue: [0.10, 0.22, 0.52], belly: [0.66, 0.69, 0.74], glass: [0.06, 0.09, 0.14], win: [0.09, 0.12, 0.17],
+  wingT: [0.82, 0.84, 0.88], wingB: [0.60, 0.62, 0.67], edge: [0.89, 0.90, 0.93], cowl: [0.80, 0.82, 0.86], dark: [0.04, 0.04, 0.05],
+  exh: [0.26, 0.26, 0.29], stab: [0.86, 0.88, 0.92], red: [0.80, 0.13, 0.12],
+};
+const fz = [];               // z of each fuselage ring
+
+function bm(a, b) { return addC(a, b, 1, 0.03, 0.05, 1.45, 255, 0.25); }      // skin beam
+function bw(a, b, mx) { return addC(a, b, 1, 0.04, 0.04, mx || 1.4, 255, 0.1); } // spar / strut
+function triSkin(a, b, c, col, sm) {
+  const e = [];
+  for (const [p, q] of [[a, b], [b, c], [c, a]]) { let id = edgeId(p, q); if (id < 0) id = bm(p, q); e.push(id); }
+  TRI.push(a, b, c); TRC.push(col[0], col[1], col[2]); TRE.push(e[0], e[1], e[2]); TRDONE.push(0); TSM.push(sm ? 1 : 0);
+}
+function nodeDist(a, b) { return Math.hypot(X[a*3] - X[b*3], X[a*3+1] - X[b*3+1], X[a*3+2] - X[b*3+2]); }
+// the n fuselage nodes closest to node `n`
+function nearFus(n, count, zmin, zmax) {
+  const c = [];
+  for (let i = 0; i < FR * FK; i++) { const z = X[i*3+2]; if (z >= zmin && z <= zmax) c.push([nodeDist(n, i), i]); }
+  c.sort((a, b) => a[0] - b[0]);
+  return c.slice(0, count).map(v => v[1]);
+}
+const Nf = (r, i) => r * FK + ((i % FK) + FK) % FK;
+
+function fusProfile(z) {
+  let rad = 1.62, yo = 0;
+  if (z < -6.5) { const u = clamp((z + 12.6) / 6.1, 0, 1); rad = 1.62 * (0.24 + 0.76 * Math.sin(u * Math.PI / 2)); yo = 0.85 * (1 - u) * (1 - u); }
+  else if (z > 8.0) { const u = (z - 8.0) / 5.6; rad = 1.62 * Math.sqrt(Math.max(0.04, 1 - u * u)); yo = -0.3 * u * u; }
+  return [rad, yo];
+}
+function livery(r, i) {
+  const z = fz[r];
+  if (z < -8.2) return CLR.blue;
+  if (z > 10.2 && i >= 1 && i <= 4) return CLR.glass;
+  if ((i === 0 || i === 5) && z > -6.5 && z < 7.2 && (r & 1) === 0) return CLR.win;
+  if (i === 11 || i === 6) return CLR.blue;
+  if (i >= 7 && i <= 10) return CLR.belly;
+  return CLR.white;
+}
+
+function buildFuselage() {
+  for (let r = 0; r < FR; r++) {
+    const z = -12.4 + r * (25.0 / (FR - 1)); fz.push(z);
+    const [rad, yo] = fusProfile(z);
+    for (let i = 0; i < FK; i++) { const a = i * Math.PI * 2 / FK; addParticle(Math.cos(a) * rad, Math.sin(a) * rad + yo, z, 52, 0.55); }
+  }
+  NOSE = addParticle(0, -0.4, 13.7, 45, 0.5);
+  for (let r = 0; r < FR; r++) for (let i = 0; i < FK; i++) {
+    bm(Nf(r, i), Nf(r, i + 1)); bm(Nf(r, i), Nf(r, i + 2));
+    if (i < FK / 2) bm(Nf(r, i), Nf(r, i + FK / 2));
+    if (r < FR - 1) { bm(Nf(r, i), Nf(r + 1, i)); bm(Nf(r, i), Nf(r + 1, i + 1)); bm(Nf(r, i + 1), Nf(r + 1, i)); }
+    if (r < FR - 2) bm(Nf(r, i), Nf(r + 2, i));
+  }
+  for (let i = 0; i < FK; i++) bm(NOSE, Nf(FR - 1, i));
+  for (let r = 0; r < FR - 1; r++) for (let i = 0; i < FK; i++) {
+    const col = livery(r, i);
+    triSkin(Nf(r, i), Nf(r, i + 1), Nf(r + 1, i + 1), col, 1);
+    triSkin(Nf(r, i), Nf(r + 1, i + 1), Nf(r + 1, i), col, 1);
+  }
+  for (let i = 0; i < FK; i++) triSkin(NOSE, Nf(FR - 1, i + 1), Nf(FR - 1, i), (i >= 1 && i <= 4) ? CLR.glass : CLR.white, 1);
+}
+
+function buildWings() {
+  const sx = [1.9, 5.0, 8.4, 11.6, 14.0], sle = [1.8, 0.2, -1.7, -3.6, -5.2], sch = [4.6, 3.8, 3.0, 2.3, 1.7], sth = [0.55, 0.45, 0.36, 0.28, 0.22];
+  const bases = [];
+  for (const sg of [1, -1]) {
+    const base = NP; bases.push(base);
+    for (let s = 0; s < 5; s++) {
+      const x = sg * sx[s], yb = -0.85 + 0.055 * (sx[s] - 1.9);
+      for (const [z, y] of [[sle[s], yb + sth[s]], [sle[s], yb], [sle[s] - sch[s], yb + sth[s] * 0.8], [sle[s] - sch[s], yb + 0.05]]) FUEL.push(addParticle(x, y, z, 190, 0.4));
+    }
+    const W = (s, k) => base + s * 4 + k;
+    for (let s = 0; s < 5; s++) {
+      for (const [p, q] of [[0, 1], [2, 3], [0, 2], [1, 3], [0, 3], [1, 2]]) bw(W(s, p), W(s, q), 1.4);
+      if (s < 4) for (let k = 0; k < 4; k++) { bw(W(s, k), W(s + 1, k), 1.4); bw(W(s, k), W(s + 1, k ^ 1), 1.4); bw(W(s, k), W(s + 1, k ^ 2), 1.4); }
+    }
+    for (let s = 0; s < 4; s++) {
+      triSkin(W(s, 0), W(s, 2), W(s + 1, 2), CLR.wingT); triSkin(W(s, 0), W(s + 1, 2), W(s + 1, 0), CLR.wingT);
+      triSkin(W(s, 1), W(s, 3), W(s + 1, 3), CLR.wingB); triSkin(W(s, 1), W(s + 1, 3), W(s + 1, 1), CLR.wingB);
+      triSkin(W(s, 0), W(s, 1), W(s + 1, 1), CLR.edge); triSkin(W(s, 0), W(s + 1, 1), W(s + 1, 0), CLR.edge);
+      triSkin(W(s, 2), W(s, 3), W(s + 1, 3), s >= 1 ? CLR.stab : CLR.edge); triSkin(W(s, 2), W(s + 1, 3), W(s + 1, 2), s >= 1 ? CLR.stab : CLR.edge);
+    }
+    // winglet
+    const xt = sg * sx[4], yt = -0.85 + 0.055 * (sx[4] - 1.9);
+    const w0 = addParticle(xt + sg * 0.25, yt + 1.25, sle[4] - 1.2, 30, 0.3), w1 = addParticle(xt + sg * 0.25, yt + 1.05, sle[4] - 2.3, 30, 0.3);
+    for (const [a, b] of [[w0, W(4, 0)], [w0, W(4, 2)], [w1, W(4, 2)], [w1, W(4, 0)], [w0, w1], [w0, W(4, 3)], [w1, W(4, 1)]]) bw(a, b, 1.3);
+    triSkin(W(4, 0), W(4, 2), w1, CLR.white); triSkin(W(4, 0), w1, w0, CLR.white);
+    // wing box ties into the fuselage
+    for (let k = 0; k < 4; k++) for (const n of nearFus(W(0, k), 5, -4.5, 4.5)) bw(W(0, k), n, 1.3);
+  }
+  return bases;
+}
+
+function buildPlane(gear) {
+  NP = 0; NC = 0; edgeMap.clear(); brokenQ.length = 0; fz.length = 0;
+  TRI = []; TRC = []; TRE = []; TRDONE = []; TSM = []; ENG = []; FUEL = []; GEAR = [];
+  buildFuselage();
+  const wb = buildWings();
+  buildEngines(wb); buildTail();
+  if (gear) buildGear(wb);
+  PLN = NP;
+  LOC = new Float32Array(PLN * 3);
+  for (let i = 0; i < PLN * 3; i++) LOC[i] = X[i];
+}
+
+/* ===== PLANE PARTS: engine nacelles, tail, landing gear ===== */
+function buildEngines(wb) {
+  for (let side = 0; side < 2; side++) {
+    const sg = side === 0 ? 1 : -1, base = wb[side], W = (s, k) => base + s * 4 + k;
+    const ex = sg * 5.9, ey = -1.85, ez = 0.3, F = [], Rr = [];
+    for (let j = 0; j < 6; j++) {
+      const a = j * Math.PI / 3, c = Math.cos(a), s = Math.sin(a);
+      F.push(addParticle(ex + c * 0.9, ey + s * 0.9, ez + 1.5, 28, 0.4));
+      Rr.push(addParticle(ex + c * 0.7, ey + s * 0.7, ez - 1.5, 28, 0.4));
+    }
+    const IC = addParticle(ex, ey, ez + 1.55, 20, 0.35), EC = addParticle(ex, ey, ez - 1.6, 20, 0.35), CN = addParticle(ex, ey, ez, 420, 0.7);
+    ENG.push(CN); FUEL.push(CN);
+    for (let j = 0; j < 6; j++) {
+      const j1 = (j + 1) % 6, j2 = (j + 2) % 6;
+      bm(F[j], F[j1]); bm(Rr[j], Rr[j1]); bm(F[j], F[j2]); bm(Rr[j], Rr[j2]);
+      if (j < 3) { bm(F[j], F[j + 3]); bm(Rr[j], Rr[j + 3]); }
+      bm(F[j], Rr[j]); bm(F[j], Rr[j1]); bm(F[j], CN); bm(Rr[j], CN); bm(IC, F[j]); bm(EC, Rr[j]);
+    }
+    bm(IC, CN); bm(EC, CN);
+    for (const j of [1, 2]) for (const n of [F[j], Rr[j]]) {
+      const c = [];
+      for (let s = 1; s <= 3; s++) for (const k of [1, 3]) c.push([nodeDist(n, W(s, k)), W(s, k)]);
+      c.sort((a, b) => a[0] - b[0]);
+      for (let q = 0; q < 2; q++) bw(n, c[q][1], 1.28);
+    }
+    for (let j = 0; j < 6; j++) {
+      const j1 = (j + 1) % 6;
+      triSkin(F[j], F[j1], Rr[j1], CLR.cowl, 1); triSkin(F[j], Rr[j1], Rr[j], CLR.cowl, 1);
+      triSkin(IC, F[j1], F[j], CLR.dark); triSkin(EC, Rr[j], Rr[j1], CLR.exh);
+    }
+  }
+}
+
+function buildTail() {
+  const zl = [-9.8, -10.9, -11.9], zt = [-13.3, -13.9, -14.4], ys = [1.3, 3.2, 5.1], Fn = [];
+  for (let s = 0; s < 3; s++) Fn.push([addParticle(0, ys[s], zl[s], 70, 0.35), addParticle(0, ys[s] - 0.2, zt[s], 70, 0.35)]);
+  for (let s = 0; s < 3; s++) {
+    bw(Fn[s][0], Fn[s][1], 1.4);
+    if (s < 2) { bw(Fn[s][0], Fn[s + 1][0]); bw(Fn[s][1], Fn[s + 1][1]); bw(Fn[s][0], Fn[s + 1][1]); bw(Fn[s][1], Fn[s + 1][0]); }
+  }
+  for (let s = 0; s < 2; s++) {
+    const col = s === 1 ? CLR.red : CLR.blue;
+    triSkin(Fn[s][0], Fn[s][1], Fn[s + 1][1], col); triSkin(Fn[s][0], Fn[s + 1][1], Fn[s + 1][0], col);
+  }
+  for (const n of Fn[0]) for (const f of nearFus(n, 4, -12.6, -6)) bw(n, f, 1.3);
+  for (const sg of [1, -1]) {
+    const a = addParticle(sg * 1.3, 0.95, -10.2, 45, 0.35), b = addParticle(sg * 1.2, 0.9, -12.6, 45, 0.35);
+    const c = addParticle(sg * 5.8, 1.5, -12.4, 40, 0.3), d = addParticle(sg * 5.8, 1.45, -14.0, 40, 0.3);
+    for (const [p, q] of [[a, b], [c, d], [a, c], [b, d], [a, d], [b, c]]) bw(p, q, 1.4);
+    for (const n of [a, b]) for (const f of nearFus(n, 3, -12.6, -6)) bw(n, f, 1.3);
+    triSkin(a, c, d, CLR.stab); triSkin(a, d, b, CLR.stab);
+  }
+}
+
+function buildGear(wb) {
+  const defs = [[0, -1.25, 8.6, 0, -3.2, 8.6, 60], [2.3, -1.35, -0.6, 2.3, -3.25, -0.6, 110], [-2.3, -1.35, -0.6, -2.3, -3.25, -0.6, 110]];
+  for (const d of defs) {
+    const top = addParticle(d[0], d[1], d[2], 40, 0.3), wheel = addParticle(d[3], d[4], d[5], d[6], 0.55);
+    addC(top, wheel, 1, 0.02, 0.04, 1.2, 255, 0.15);
+    for (const n of nearFus(top, 4, -12, 13)) addC(top, n, 1, 0.03, 0.05, 1.2, 255, 0.1);
+    for (const n of nearFus(wheel, 2, -12, 13)) addC(wheel, n, 1, 0.03, 0.05, 1.15, 255, 0.1);
+    GEAR.push([top, wheel]);
+  }
+}
+
+/* ===== FLIGHT: centre of mass, rigid flight before first contact ===== */
+// total mass and centre of mass velocity (for camera + HUD)
+function planeCOM(out) {
+  let m = 0, x = 0, y = 0, z = 0, vx = 0, vy = 0, vz = 0;
+  for (let i = 0; i < PLN; i++) {
+    const w = 1 / IM[i], p = i * 3; m += w;
+    x += X[p] * w; y += X[p+1] * w; z += X[p+2] * w; vx += V[p] * w; vy += V[p+1] * w; vz += V[p+2] * w;
+  }
+  out[0] = x / m; out[1] = y / m; out[2] = z / m; out[3] = vx / m; out[4] = vy / m; out[5] = vz / m;
+  return out;
+}
+
+// ----- rigid flight (before first contact) -----
+const FL = { p: [0, 100, 0], q: [0, 0, 0, 1], s: 80, thr: 0.6, pitch: 0, roll: 0, yaw: 0 };
+function setRigid(dt) {
+  const q = FL.q, fw = qrot(q, 0, 0, 1);
+  const vx = fw[0] * FL.s, vy = fw[1] * FL.s - FL.sink, vz = fw[2] * FL.s;
+  for (let i = 0; i < PLN; i++) {
+    const p = i * 3, w = qrot(q, LOC[p], LOC[p+1], LOC[p+2]);
+    X[p] = FL.p[0] + w[0]; X[p+1] = FL.p[1] + w[1]; X[p+2] = FL.p[2] + w[2];
+    V[p] = vx; V[p+1] = vy; V[p+2] = vz;
+    PX[p] = X[p] - vx * dt; PX[p+1] = X[p+1] - vy * dt; PX[p+2] = X[p+2] - vz * dt;
+  }
+}
+FL.sink = 0;
+function flightStep(dt) {
+  const q0 = FL.q;
+  const fw = qrot(q0, 0, 0, 1), rt = qrot(q0, -1, 0, 0);
+  const target = 52 + 70 * FL.thr;
+  FL.s += ((target - FL.s) * 0.35 - G * fw[1] * 0.55) * dt;
+  FL.s = clamp(FL.s, 25, 140);
+  const stall = clamp((55 - FL.s) / 25, 0, 1);
+  FL.sink = stall * stall * 40 + (FL.bias || 0);
+  let q = q0;
+  q = qmul(q, qaxis(1, 0, 0, FL.pitch * 0.55 * dt + stall * 0.5 * dt));          // nose down = +x
+  q = qmul(q, qaxis(0, 0, 1, FL.roll * 1.5 * dt));                                 // right wing down = +z
+  q = qmul(qaxis(0, 1, 0, rt[1] * 0.55 * dt - FL.yaw * 0.30 * dt), q);          // bank turn + rudder
+  // gentle self levelling of roll when stick released
+  FL.q = qnorm(q);
+  const f2 = qrot(FL.q, 0, 0, 1);
+  FL.p[0] += f2[0] * FL.s * dt; FL.p[1] += (f2[1] * FL.s - FL.sink) * dt; FL.p[2] += f2[2] * FL.s * dt;
+}
+
+/* ===== SOIL: deformable heightfield (dig, pile, eject, slump) ===== */
+const NX = 161, NZ = 281, TC = 1.25, TX0 = -100, TZ0 = -130;
+const H = new Float32Array(NX * NZ), H0 = new Float32Array(NX * NZ), DS = new Float32Array(NX * NZ), DH = new Float32Array(NX * NZ);
+let dirtyZ0 = 0, dirtyZ1 = NZ - 1, slumpFrames = 0, slumpZ0 = 0, slumpZ1 = 0;
+let soilMoved = 0;               // m^3 of soil displaced (for HUD)
+const SOIL_RHO = 1600;
+
+function inPatch(x, z) { return x > TX0 + 2 && x < TX0 + (NX - 1) * TC - 2 && z > TZ0 + 2 && z < TZ0 + (NZ - 1) * TC - 2; }
+function hAt(x, z) {
+  const fx = (x - TX0) / TC, fz = (z - TZ0) / TC;
+  if (fx < 0 || fz < 0 || fx >= NX - 1 || fz >= NZ - 1) return 0;
+  const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, k = iz * NX + ix;
+  const a = H[k] + (H[k + 1] - H[k]) * tx, b = H[k + NX] + (H[k + NX + 1] - H[k + NX]) * tx;
+  return a + (b - a) * tz;
+}
+function markRows(z0, z1, keep) {
+  if (z0 < dirtyZ0) dirtyZ0 = z0; if (z1 > dirtyZ1) dirtyZ1 = z1;
+  if (keep) return;
+  if (slumpFrames <= 0) { slumpZ0 = z0; slumpZ1 = z1; } else { if (z0 < slumpZ0) slumpZ0 = z0; if (z1 > slumpZ1) slumpZ1 = z1; }
+  slumpFrames = 50;
+}
+
+// pads: [cx, cz, halfW, halfD] rectangles flattened for buildings
+function initTerrain(pads) {
+  for (let iz = 0; iz < NZ; iz++) for (let ix = 0; ix < NX; ix++) {
+    const x = TX0 + ix * TC, z = TZ0 + iz * TC, k = iz * NX + ix;
+    let h = 0.55 * Math.sin(x * 0.045 + 1.3) * Math.cos(z * 0.037) + 0.3 * Math.sin(x * 0.11 + z * 0.083 + 2.0) + 0.12 * Math.sin(x * 0.31) * Math.sin(z * 0.27);
+    const ex = Math.min(ix, NX - 1 - ix) * TC, ez = Math.min(iz, NZ - 1 - iz) * TC;
+    h *= smooth(0, 25, Math.min(ex, ez));
+    for (const p of pads) {
+      const d = Math.max(Math.abs(x - p[0]) - p[2], Math.abs(z - p[1]) - p[3]);
+      h *= smooth(0, 14, d);
+    }
+    H[k] = H0[k] = h; DS[k] = 0; DH[k] = 0;
+  }
+  dirtyZ0 = 0; dirtyZ1 = NZ - 1; slumpFrames = 0; soilMoved = 0;
+}
+
+function addVol(x, z, v) {
+  const fx = (x - TX0) / TC, fz = (z - TZ0) / TC;
+  if (fx < 1 || fz < 1 || fx >= NX - 2 || fz >= NZ - 2) return;
+  const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, k = iz * NX + ix, s = v / (TC * TC);
+  const ws = [(1 - tx) * (1 - tz), tx * (1 - tz), (1 - tx) * tz, tx * tz], ks = [k, k + 1, k + NX, k + NX + 1];
+  for (let n = 0; n < 4; n++) {
+    const j = ks[n];
+    if (H[j] < H0[j] + 2.4) H[j] += s * ws[n];
+    DS[j] = Math.min(1, DS[j] + 0.35 * ws[n] * 2);
+  }
+  markRows(iz, iz + 1);
+}
+// net excavated volume (m^3), for the HUD
+function soilNet() { let v = 0; for (let k = 0; k < NX * NZ; k++) { const d = H0[k] - H[k]; if (d > 0.02) v += d; } return v * TC * TC; }
+
+// Scoop soil under a sphere (centre x,z, lowest point bottomY, radius rad).
+// Displaced volume is shoved ahead / to the sides as berms, and some is thrown as clumps.
+// Returns removed volume (m^3).
+function carve(x, z, bottomY, rad, vx, vy, vz) {
+  const ix0 = Math.max(1, Math.floor((x - rad - TX0) / TC)), ix1 = Math.min(NX - 2, Math.ceil((x + rad - TX0) / TC));
+  const iz0 = Math.max(1, Math.floor((z - rad - TZ0) / TC)), iz1 = Math.min(NZ - 2, Math.ceil((z + rad - TZ0) / TC));
+  let vol = 0;
+  const r2 = rad * rad;
+  for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
+    const dx = TX0 + ix * TC - x, dz = TZ0 + iz * TC - z, d2 = dx * dx + dz * dz;
+    if (d2 >= r2) continue;
+    const surf = bottomY + rad - Math.sqrt(r2 - d2);
+    const k = iz * NX + ix;
+    if (H[k] > surf) { vol += (H[k] - surf) * TC * TC; H[k] = surf; }
+    DS[k] = Math.min(1, DS[k] + 0.15);
+  }
+  if (iz1 >= iz0) markRows(iz0 - 1, iz1 + 1);
+  if (vol < 1e-4) return 0;
+  const sp = Math.hypot(vx, vz), tot = Math.hypot(sp, vy);
+  if (tot > 6) {                                  // soil is thrown out as clumps that land away from the wreck
+    const n = Math.min(4, 1 + (vol / 0.04 | 0)), each = vol / n;
+    const px = sp > 3 ? -vz / sp : 0, pz = sp > 3 ? vx / sp : 0;
+    for (let c = 0; c < n; c++) {
+      let ox, oz;
+      if (sp > 3) { const sg = rnd() < 0.5 ? -1 : 1, l = sg * rr(2, 5 + 0.08 * tot); ox = px * l; oz = pz * l; }
+      else { const a = rr(0, 6.283), l = rr(3, 6); ox = Math.cos(a) * l; oz = Math.sin(a) * l; }
+      spawnClump(x + rr(-0.3, 0.3), bottomY + rad * 0.6, z + rr(-0.3, 0.3),
+        ox + vx * rr(0.05, 0.3), rr(1.5, 3 + 0.07 * tot), oz + vz * rr(0.05, 0.3), each);
+    }
+    if (rnd() < Math.min(1, vol * 10)) fxDust(x, hAt(x, z), z, tot * 0.15);
+  } else {                                        // slow: just shove it aside
+    const l = rad + 1.5;
+    addVol(x + 1.0 * l, z, vol * 0.25); addVol(x - l, z, vol * 0.25); addVol(x, z + l, vol * 0.25); addVol(x, z - l, vol * 0.25);
+  }
+  return vol;
+}
+
+// angle-of-repose relaxation on recently disturbed rows
+const REPOSE = 0.72 * TC;
+function slump() {
+  if (slumpFrames <= 0) return;
+  slumpFrames--;
+  const z0 = Math.max(1, slumpZ0 - 2), z1 = Math.min(NZ - 2, slumpZ1 + 2);
+  for (let pass = 0; pass < 2; pass++) {
+    for (let iz = z0; iz <= z1; iz++) for (let ix = 1; ix < NX - 1; ix++) {
+      const k = iz * NX + ix, h = H[k];
+      for (let n = 0; n < 4; n++) {
+        const j = n === 0 ? k + 1 : n === 1 ? k - 1 : n === 2 ? k + NX : k - NX;
+        const d = h - H[j] - REPOSE;
+        if (d > 0) { const f = d * 0.2; DH[k] -= f; DH[j] += f; }
+      }
+    }
+    for (let iz = z0 - 1; iz <= z1 + 1; iz++) for (let ix = 0; ix < NX; ix++) { const k = iz * NX + ix; H[k] += DH[k]; DH[k] = 0; }
+  }
+  markRows(z0, z1, true);
+  if (slumpFrames <= 0) { slumpZ0 = NZ; slumpZ1 = 0; }
+}
+
+/* ===== BUILDINGS: breakable block structures with load paths ===== */
+const BS = 2.5, BH = 1.25, BMASS = 1500;
+const MAXB = 1000;
+let NB = 0, NB0 = 0;                       // block count, first block particle index
+const B_BLD = new Int16Array(MAXB), B_X = new Int16Array(MAXB), B_Y = new Int16Array(MAXB), B_Z = new Int16Array(MAXB);
+const B_ST = new Uint8Array(MAXB);         // 0 fixed, 1 free (dynamic), 2 destroyed
+const B_MASK = new Uint8Array(MAXB);       // intact axis links: +x -x +y -y +z -z
+const B_KIND = new Uint8Array(MAXB);       // 0 wall, 1 slab
+const B_HP = new Float32Array(MAXB), B_DMG = new Float32Array(MAXB), B_HEAT = new Float32Array(MAXB);
+const B_CON = new Int32Array(MAXB * 18), B_NCON = new Uint8Array(MAXB);
+const B_COL = new Float32Array(MAXB * 3);
+let BLD = [];
+let blocksLost = 0;
+
+function resetBuildings() { NB = 0; BLD = []; blocksLost = 0; }
+
+function addBuilding(cx, cz, nx, ny, nz, o) {
+  o = o || {};
+  const slabEvery = o.slabEvery || 3, hp = o.hp || 5500;
+  const id = BLD.length, map = new Int32Array(nx * ny * nz).fill(-1);
+  if (NB === 0) NB0 = NP;
+  const tint = o.tint || [0.62, 0.62, 0.64];
+  for (let gz = 0; gz < nz; gz++) for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
+    const edge = gx === 0 || gz === 0 || gx === nx - 1 || gz === nz - 1;
+    const slab = (gy % slabEvery === 0 && gy > 0) || gy === ny - 1;
+    if (!edge && !slab) continue;
+    const x = cx + (gx - (nx - 1) / 2) * BS, y = (gy + 0.5) * BS, z = cz + (gz - (nz - 1) / 2) * BS;
+    const pi = addParticle(x, y, z, 0, BH);          // fixed until damaged
+    const b = pi - NB0;
+    NB = Math.max(NB, b + 1);
+    B_BLD[b] = id; B_X[b] = gx; B_Y[b] = gy; B_Z[b] = gz; B_ST[b] = 0; B_MASK[b] = 0; B_NCON[b] = 0;
+    B_KIND[b] = (!edge && slab) ? 1 : 0; B_HP[b] = B_KIND[b] ? hp * 1.2 : hp; B_DMG[b] = 0; B_HEAT[b] = 0;
+    const v = rr(-0.05, 0.05);
+    B_COL[b*3] = tint[0] + v; B_COL[b*3+1] = tint[1] + v; B_COL[b*3+2] = tint[2] + v;
+    map[gx + nx * (gy + ny * gz)] = b;
+  }
+  const bd = { nx, ny, nz, map, cx, cz };
+  BLD.push(bd);
+  const link = (a, b, ax) => {
+    const c = addC(NB0 + a, NB0 + b, 0.85, 10, 10, 1.14, ax, 0.02);
+    B_CON[a * 18 + B_NCON[a]++] = c; B_CON[b * 18 + B_NCON[b]++] = c; return c;
+  };
+  const at = (gx, gy, gz) => (gx < 0 || gy < 0 || gz < 0 || gx >= nx || gy >= ny || gz >= nz) ? -1 : map[gx + nx * (gy + ny * gz)];
+  for (let gz = 0; gz < nz; gz++) for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
+    const a = at(gx, gy, gz); if (a < 0) continue;
+    const nbs = [[1, 0, 0, 0], [0, 1, 0, 2], [0, 0, 1, 4]];
+    for (const [dx, dy, dz, ax] of nbs) {
+      const b = at(gx + dx, gy + dy, gz + dz);
+      if (b >= 0) { link(a, b, ax); B_MASK[a] |= 1 << ax; B_MASK[b] |= 1 << (ax ^ 1); }
+    }
+    const diag = [[1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1]];
+    for (const [dx, dy, dz] of diag) { const b = at(gx + dx, gy + dy, gz + dz); if (b >= 0) link(a, b, 255); }
+  }
+  return bd;
+}
+
+function cutLinks(b, onlyToFixed) {
+  const j = NB0 + b;
+  for (let n = 0; n < B_NCON[b]; n++) {
+    const c = B_CON[b * 18 + n];
+    if (!CL[c]) continue;
+    const o = (CA[c] === j ? CB[c] : CA[c]) - NB0;
+    if (onlyToFixed && B_ST[o] !== 0) continue;
+    CL[c] = 0;
+    if (CAX[c] < 6) {
+      const ax = CAX[c], a = CA[c] - NB0, bb = CB[c] - NB0;
+      B_MASK[a] &= ~(1 << ax); B_MASK[bb] &= ~(1 << (ax ^ 1));
+    }
+  }
+}
+
+function releaseBlock(b, cutAll) {
+  if (B_ST[b] !== 0) return;
+  const j = NB0 + b, p = j * 3;
+  cutLinks(b, !cutAll);
+  B_ST[b] = 1; IM[j] = 1 / BMASS;
+  PX[p] = X[p]; PX[p+1] = X[p+1]; PX[p+2] = X[p+2]; V[p] = V[p+1] = V[p+2] = 0;
+  supportDirty = true; blocksLost++;
+  fxDust(X[p], X[p+1], X[p+2], 4, 3);
+}
+
+const _supp = new Int8Array(4000);
+function evalSupport() {
+  let total = 0;
+  for (let pass = 0; pass < 4; pass++) {
+    let released = 0;
+    for (const bd of BLD) {
+      const { nx, ny, nz, map } = bd, n = nx * ny * nz, supp = _supp;
+      supp.fill(99, 0, n);
+      for (let gy = 0; gy < ny; gy++) {
+        for (let gz = 0; gz < nz; gz++) for (let gx = 0; gx < nx; gx++) {
+          const idx = gx + nx * (gy + ny * gz), b = map[idx];
+          if (b < 0 || B_ST[b] !== 0) continue;
+          if (gy === 0) supp[idx] = 0;
+          else if (B_MASK[b] & 8) { const lb = map[idx - nx]; if (lb >= 0 && B_ST[lb] === 0) supp[idx] = supp[idx - nx]; }
+        }
+        for (let it = 0; it < 3; it++) for (let gz = 0; gz < nz; gz++) for (let gx = 0; gx < nx; gx++) {
+          const idx = gx + nx * (gy + ny * gz), b = map[idx];
+          if (b < 0 || B_ST[b] !== 0) continue;
+          const m = B_MASK[b];
+          for (let d = 0; d < 4; d++) {
+            const bit = d === 0 ? 1 : d === 1 ? 2 : d === 2 ? 16 : 32;
+            if (!(m & bit)) continue;
+            const ni = d === 0 ? idx + 1 : d === 1 ? idx - 1 : d === 2 ? idx + nx * ny : idx - nx * ny;
+            const nb = map[ni];
+            if (nb >= 0 && B_ST[nb] === 0 && supp[ni] + 1 < supp[idx]) supp[idx] = supp[ni] + 1;
+          }
+        }
+      }
+      for (let gz = 0; gz < nz; gz++) for (let gy = 0; gy < ny; gy++) for (let gx = 0; gx < nx; gx++) {
+        const idx = gx + nx * (gy + ny * gz), b = map[idx];
+        if (b >= 0 && B_ST[b] === 0 && supp[idx] > 2) { releaseBlock(b, false); released++; }
+      }
+    }
+    total += released;
+    if (!released) break;
+  }
+  supportDirty = false;
+  return total;
+}
+
+// impact damage on a fixed block (impulse in kg*m/s). Hard hits pulverise the block, softer ones knock it loose.
+function hitBlock(b, imp, vx, vy, vz) {
+  if (B_ST[b] !== 0) return 0;
+  B_DMG[b] += imp;
+  if (B_DMG[b] <= B_HP[b]) return 0;
+  const hard = imp > B_HP[b] * 0.8;
+  shockNeighbours(b, imp * 0.5);
+  if (hard) { shatterBlock(b, vx, vy, vz); return 2; }
+  releaseBlock(b, true); return 1;
+}
+function shockNeighbours(b, imp) {
+  const bd = BLD[B_BLD[b]], gx = B_X[b], gy = B_Y[b], gz = B_Z[b];
+  const dirs = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+  for (const [dx, dy, dz] of dirs) {
+    const x = gx + dx, y = gy + dy, z = gz + dz;
+    if (x < 0 || y < 0 || z < 0 || x >= bd.nx || y >= bd.ny || z >= bd.nz) continue;
+    const nb = bd.map[x + bd.nx * (y + bd.ny * z)];
+    if (nb >= 0 && B_ST[nb] === 0) { B_DMG[nb] += imp; if (B_DMG[nb] > B_HP[nb]) releaseBlock(nb, true); }
+  }
+}
+
+// a free block is smashed into debris
+function shatterBlock(b, ivx, ivy, ivz) {
+  if (B_ST[b] === 2) return;
+  const j = NB0 + b, p = j * 3;
+  cutLinks(b, false);
+  if (ivx === undefined) { ivx = V[p]; ivy = V[p+1]; ivz = V[p+2]; }
+  for (let s = 0; s < 6; s++) spawnShard(X[p] + rr(-0.9, 0.9), X[p+1] + rr(-0.9, 0.9), X[p+2] + rr(-0.9, 0.9),
+    ivx * rr(0.1, 0.45) + rr(-5, 5), ivy * 0.2 + rr(1, 6), ivz * rr(0.1, 0.45) + rr(-5, 5), rr(0.35, 0.85), B_COL[b*3], B_COL[b*3+1], B_COL[b*3+2]);
+  fxDust(X[p], X[p+1], X[p+2], 6, 6);
+  B_ST[b] = 2; blocksLost++; IM[j] = 0; X[p+1] = -500; PX[p+1] = -500; V[p] = V[p+1] = V[p+2] = 0;
+  supportDirty = true;
+}
+
+/* ===== CONTACTS: spatial hash, soil contact, block contact ===== */
+const HS = 4096, HCELL = 2.6;
+const hHead = new Int32Array(HS), hNext = new Int32Array(MAXP), CONT = new Uint8Array(MAXP);
+function hkey(ix, iy, iz) { return (Math.imul(ix, 73856093) ^ Math.imul(iy, 19349663) ^ Math.imul(iz, 83492791)) & (HS - 1); }
+const BB = [0, 0, 0, 0];
+function buildHash() {
+  hHead.fill(-1);
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let b = 0; b < NB; b++) {
+    if (B_ST[b] === 2) continue;
+    const j = NB0 + b, p = j * 3;
+    if (X[p] < x0) x0 = X[p]; if (X[p] > x1) x1 = X[p]; if (X[p+2] < z0) z0 = X[p+2]; if (X[p+2] > z1) z1 = X[p+2];
+    const k = hkey(Math.floor(X[p] / HCELL), Math.floor(X[p+1] / HCELL), Math.floor(X[p+2] / HCELL));
+    hNext[j] = hHead[k]; hHead[k] = j;
+  }
+  BB[0] = x0 - 3; BB[1] = x1 + 3; BB[2] = z0 - 3; BB[3] = z1 + 3;
+}
+
+let HSUB = 1 / 180;
+let MU_SOIL = 0.6, FIRM = 0.5, COUPLE = 0.1, DIGX = 0.05, PULV = 0.12;
+
+// plane node (sphere) against ground
+function nodeTerrain(i, first) {
+  const p = i * 3, x = X[p], y = X[p+1], z = X[p+2], r = RAD[i];
+  const inP = inPatch(x, z), h = inP ? hAt(x, z) : 0;
+  const pen = h - (y - r);
+  if (pen <= 0) return;
+  let nx = 0, ny = 1, nz = 0;
+  if (inP) {
+    const e = TC, hx = hAt(x + e, z) - hAt(x - e, z), hz = hAt(x, z + e) - hAt(x, z - e), il = 1 / Math.sqrt(hx*hx + hz*hz + 4*e*e);
+    nx = -hx * il; ny = 2 * e * il; nz = -hz * il;
+  }
+  CONT[i] = 1;
+  const corr = pen * (inP ? FIRM : 1);
+  X[p] += nx * corr; X[p+1] += ny * corr; X[p+2] += nz * corr;
+  // Coulomb friction in position space
+  const dx = X[p] - PX[p], dy = X[p+1] - PX[p+1], dz = X[p+2] - PX[p+2];
+  const dn = dx * nx + dy * ny + dz * nz;
+  const tx = dx - dn * nx, ty = dy - dn * ny, tz = dz - dn * nz, tl = Math.sqrt(tx*tx + ty*ty + tz*tz);
+  if (tl > 1e-7) {
+    const f = Math.min(tl, MU_SOIL * corr) / tl;
+    X[p] -= tx * f; X[p+1] -= ty * f; X[p+2] -= tz * f;
+  }
+  if (first) {
+    const vx = V[p], vy = V[p+1], vz = V[p+2], sp = Math.hypot(vx, vz);
+    if (inP) {
+      const vol = carve(X[p], X[p+2], X[p+1] - r - DIGX - 0.003 * sp, r * 1.4, vx, vy, vz);
+      if (vol > 0) {                                  // soil is accelerated -> momentum loss for the plane
+        const m = 1 / IM[i], dm = SOIL_RHO * vol * COUPLE, f = dm / (m + dm);
+        X[p] -= (X[p] - PX[p]) * f; X[p+2] -= (X[p+2] - PX[p+2]) * f;
+      }
+    } else if (sp > 12 && rnd() < 0.25) fxDust(x, 0, z, sp * 0.1, 1);
+    if (-vy > 18 && DMG[i] < 1) DMG[i] = Math.min(1, DMG[i] + 0.1);
+    if (sp > 30 && rnd() < 0.2) fxSpark(x, y - r, z, vx * 0.2, 3, vz * 0.2);
+    if (isFuelNode(i) && (sp + -vy) > 28 && BURN[i] <= 0) BURN[i] = rr(14, 30);
+  }
+}
+const _fuelSet = new Set();
+function isFuelNode(i) { return _fuelSet.has(i); }
+
+// plane node (sphere) against block AABBs
+function nodeBlocks(i, first) {
+  const p = i * 3, x = X[p], y = X[p+1], z = X[p+2];
+  if (y > 60 || NB === 0) return;
+  if (x < BB[0] || x > BB[1] || z < BB[2] || z > BB[3]) return;
+  const r = RAD[i], ext = r + BH, x0 = Math.floor((x - ext) / HCELL), x1 = Math.floor((x + ext) / HCELL), y0 = Math.floor((y - ext) / HCELL), y1 = Math.floor((y + ext) / HCELL), z0 = Math.floor((z - ext) / HCELL), z1 = Math.floor((z + ext) / HCELL);
+  for (let a = x0; a <= x1; a++) for (let b = y0; b <= y1; b++) for (let c = z0; c <= z1; c++) {
+    for (let j = hHead[hkey(a, b, c)]; j >= 0; j = hNext[j]) {
+      const q = j * 3, bi = j - NB0;
+      const rx = X[p] - X[q], ry = X[p+1] - X[q+1], rz = X[p+2] - X[q+2];
+      const kx = clamp(rx, -BH, BH), ky = clamp(ry, -BH, BH), kz = clamp(rz, -BH, BH);
+      let dx = rx - kx, dy = ry - ky, dz = rz - kz;
+      const d2 = dx*dx + dy*dy + dz*dz;
+      if (d2 >= r * r) continue;
+      let nx, ny, nz, pen;
+      if (d2 > 1e-8) { const d = Math.sqrt(d2); nx = dx / d; ny = dy / d; nz = dz / d; pen = r - d; }
+      else {
+        const ox = BH - Math.abs(rx), oy = BH - Math.abs(ry), oz = BH - Math.abs(rz);
+        nx = ny = nz = 0;
+        if (ox <= oy && ox <= oz) { nx = rx >= 0 ? 1 : -1; pen = ox + r; }
+        else if (oy <= oz) { ny = ry >= 0 ? 1 : -1; pen = oy + r; }
+        else { nz = rz >= 0 ? 1 : -1; pen = oz + r; }
+      }
+      const w1 = IM[i], w2 = IM[j], ws = w1 + w2;
+      if (first && B_ST[bi] === 0) {
+        const vn = (V[p] - V[q]) * nx + (V[p+1] - V[q+1]) * ny + (V[p+2] - V[q+2]) * nz;
+        const push = Math.max(-vn, pen / HSUB * 0.5);
+        if (push > 2) {
+          const r = hitBlock(bi, push / w1, V[p], V[p+1], V[p+2]);
+          DMG[i] = Math.min(1, DMG[i] + 0.02);
+          if (r === 2) { X[p] -= (X[p] - PX[p]) * PULV; X[p+1] -= (X[p+1] - PX[p+1]) * PULV; X[p+2] -= (X[p+2] - PX[p+2]) * PULV; continue; }
+        }
+      }
+      const ws2 = IM[i] + IM[j];                      // block may have just been freed
+      const s = pen / ws2;
+      X[p] += nx * s * w1; X[p+1] += ny * s * w1; X[p+2] += nz * s * w1;
+      X[q] -= nx * s * IM[j]; X[q+1] -= ny * s * IM[j]; X[q+2] -= nz * s * IM[j];
+    }
+  }
+}
+
+// free block against ground
+function groundBlock(b, first) {
+  const j = NB0 + b, p = j * 3;
+  const h = hAt(X[p], X[p+2]);
+  const pen = h - (X[p+1] - BH);
+  if (pen <= 0) return;
+  if (first) {
+    const vy = V[p+1];
+    if (vy < -7) {
+      if (rnd() < clamp((-vy - 7) / 9, 0.05, 1)) { carve(X[p], X[p+2], X[p+1] - BH, 1.8, V[p], vy, V[p+2]); shatterBlock(b); return; }
+      fxDust(X[p], h, X[p+2], -vy * 0.3, 2);
+    }
+  }
+  X[p+1] += pen * 0.9;
+  const dx = X[p] - PX[p], dz = X[p+2] - PX[p+2], tl = Math.hypot(dx, dz);
+  if (tl > 1e-7) { const f = Math.min(tl, 0.7 * pen) / tl; X[p] -= dx * f; X[p+2] -= dz * f; }
+}
+
+// free block against other blocks
+function blockBlocks(b, first) {
+  const j = NB0 + b, p = j * 3;
+  const e = 2 * BH, x0 = Math.floor((X[p] - e) / HCELL), x1 = Math.floor((X[p] + e) / HCELL), y0 = Math.floor((X[p+1] - e) / HCELL), y1 = Math.floor((X[p+1] + e) / HCELL), z0 = Math.floor((X[p+2] - e) / HCELL), z1 = Math.floor((X[p+2] + e) / HCELL);
+  for (let a = x0; a <= x1; a++) for (let bb = y0; bb <= y1; bb++) for (let c = z0; c <= z1; c++) {
+    for (let k = hHead[hkey(a, bb, c)]; k >= 0; k = hNext[k]) {
+      if (k === j) continue;
+      const kb = k - NB0;
+      if (B_ST[kb] === 1 && kb < b) continue;
+      if (B_BLD[kb] === B_BLD[b]) {
+        const adj = Math.abs(B_X[b] - B_X[kb]) + Math.abs(B_Y[b] - B_Y[kb]) + Math.abs(B_Z[b] - B_Z[kb]);
+        if (adj === 1) {
+          const ax = B_X[kb] > B_X[b] ? 0 : B_X[kb] < B_X[b] ? 1 : B_Y[kb] > B_Y[b] ? 2 : B_Y[kb] < B_Y[b] ? 3 : B_Z[kb] > B_Z[b] ? 4 : 5;
+          if (B_MASK[b] & (1 << ax)) continue;
+        }
+      }
+      const q = k * 3, dx = X[q] - X[p], dyy = X[q+1] - X[p+1], dz = X[q+2] - X[p+2];
+      const ox = 2 * BH - Math.abs(dx), oy = 2 * BH - Math.abs(dyy), oz = 2 * BH - Math.abs(dz);
+      if (ox <= 0 || oy <= 0 || oz <= 0) continue;
+      const w1 = IM[j], w2 = IM[k];
+      let nx = 0, ny = 0, nz = 0, o;
+      if (oy <= ox && oy <= oz) { ny = dyy >= 0 ? 1 : -1; o = oy; }
+      else if (ox <= oz) { nx = dx >= 0 ? 1 : -1; o = ox; }
+      else { nz = dz >= 0 ? 1 : -1; o = oz; }
+      if (first && B_ST[kb] === 0) {
+        const vn = (V[p] - V[q]) * nx + (V[p+1] - V[q+1]) * ny + (V[p+2] - V[q+2]) * nz;
+        if (vn > 4) hitBlock(kb, BMASS * vn * 0.7, V[p], V[p+1], V[p+2]);
+      }
+      const ws = w1 + IM[k];
+      if (ws === 0) continue;
+      const s = o / ws;
+      X[p] -= nx * s * w1; X[p+1] -= ny * s * w1; X[p+2] -= nz * s * w1;
+      X[q] += nx * s * IM[k]; X[q+1] += ny * s * IM[k]; X[q+2] += nz * s * IM[k];
+      if (ny !== 0) {                                 // resting friction
+        const fx = X[p] - PX[p], fz = X[p+2] - PX[p+2];
+        X[p] -= fx * 0.2; X[p+2] -= fz * 0.2;
+      }
+    }
+  }
+}
+
+// true when any plane node touches ground or a block (used to end rigid flight)
+function planeTouching() {
+  for (let i = 0; i < PLN; i++) {
+    const p = i * 3, x = X[p], y = X[p+1], z = X[p+2], r = RAD[i] * 0.9;
+    const h = inPatch(x, z) ? hAt(x, z) : 0;
+    if (y - r < h) return true;
+    if (NB && y < 60 && x > BB[0] && x < BB[1] && z > BB[2] && z < BB[3]) {
+      const cx = Math.floor(x / HCELL), cy = Math.floor(y / HCELL), cz = Math.floor(z / HCELL);
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++)
+        for (let j = hHead[hkey(cx + a, cy + b, cz + c)]; j >= 0; j = hNext[j]) {
+          const q = j * 3;
+          const dx = Math.abs(x - X[q]) - BH, dy = Math.abs(y - X[q+1]) - BH, dz = Math.abs(z - X[q+2]) - BH;
+          if (Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0)) < r) return true;
+        }
+    }
+  }
+  return false;
+}
+
+/* ===== FX: debris shards, dirt clumps, dust / smoke / fire ===== */
+const MAXL = 2400;
+const LP = new Float32Array(MAXL * 3), LV = new Float32Array(MAXL * 3), LQ = new Float32Array(MAXL * 4), LWv = new Float32Array(MAXL * 3);
+const LS = new Float32Array(MAXL * 3), LCOL = new Float32Array(MAXL * 3), LVOL = new Float32Array(MAXL);
+const LT = new Uint8Array(MAXL);          // 0 empty, 1 shard (awake), 2 clump, 3 shard asleep
+let lNext = 0;
+
+function lightSlot() { const i = lNext; lNext = (lNext + 1) % MAXL; return i; }
+function randQuat(i) {
+  const q = qnorm([rr(-1, 1), rr(-1, 1), rr(-1, 1), rr(-1, 1)]);
+  LQ[i*4] = q[0]; LQ[i*4+1] = q[1]; LQ[i*4+2] = q[2]; LQ[i*4+3] = q[3];
+}
+function spawnShard(x, y, z, vx, vy, vz, size, r, g, b, flat) {
+  const i = lightSlot(), p = i * 3;
+  LP[p] = x; LP[p+1] = y; LP[p+2] = z; LV[p] = vx; LV[p+1] = vy; LV[p+2] = vz;
+  LS[p] = size * rr(0.6, 1); LS[p+1] = flat ? size * 0.07 : size * rr(0.5, 1); LS[p+2] = size * rr(0.6, 1);
+  LCOL[p] = r; LCOL[p+1] = g; LCOL[p+2] = b;
+  LWv[p] = rr(-6, 6); LWv[p+1] = rr(-6, 6); LWv[p+2] = rr(-6, 6);
+  randQuat(i); LT[i] = 1;
+}
+function spawnClump(x, y, z, vx, vy, vz, vol) {
+  const i = lightSlot(), p = i * 3, s = Math.cbrt(vol) * 1.15, t = rr(-0.06, 0.06);
+  LVOL[i] = vol;
+  LP[p] = x; LP[p+1] = y; LP[p+2] = z; LV[p] = vx; LV[p+1] = vy; LV[p+2] = vz;
+  LS[p] = s; LS[p+1] = s * rr(0.7, 1); LS[p+2] = s;
+  LCOL[p] = 0.36 + t; LCOL[p+1] = 0.26 + t; LCOL[p+2] = 0.16 + t;
+  LWv[p] = rr(-8, 8); LWv[p+1] = rr(-8, 8); LWv[p+2] = rr(-8, 8);
+  randQuat(i); LT[i] = 2;
+}
+function updateLight(dt) {
+  for (let i = 0; i < MAXL; i++) {
+    const t = LT[i];
+    if (t === 0 || t === 3) continue;
+    const p = i * 3;
+    LV[p+1] -= G * dt;
+    LP[p] += LV[p] * dt; LP[p+1] += LV[p+1] * dt; LP[p+2] += LV[p+2] * dt;
+    const q = i * 4, wx = LWv[p], wy = LWv[p+1], wz = LWv[p+2];
+    const qx = LQ[q], qy = LQ[q+1], qz = LQ[q+2], qw = LQ[q+3], h = 0.5 * dt;
+    let nq = qnorm([qx + h * (wx * qw + wy * qz - wz * qy), qy + h * (wy * qw + wz * qx - wx * qz), qz + h * (wz * qw + wx * qy - wy * qx), qw - h * (wx * qx + wy * qy + wz * qz)]);
+    LQ[q] = nq[0]; LQ[q+1] = nq[1]; LQ[q+2] = nq[2]; LQ[q+3] = nq[3];
+    const x = LP[p], z = LP[p+2], gh = inPatch(x, z) ? hAt(x, z) : 0, half = LS[p+1] * 0.5;
+    if (LP[p+1] - half < gh) {
+      if (t === 2) {                                  // dirt clump lands: its volume goes back into the field
+        addVol(x, z, LVOL[i]);
+        if (Math.hypot(LV[p], LV[p+2]) > 6 && rnd() < 0.3) fxDust(x, gh, z, 2, 1);
+        LT[i] = 0; continue;
+      }
+      LP[p+1] = gh + half;
+      LV[p+1] *= -0.25; LV[p] *= 0.65; LV[p+2] *= 0.65;
+      LWv[p] *= 0.5; LWv[p+1] *= 0.5; LWv[p+2] *= 0.5;
+      if (Math.abs(LV[p+1]) < 0.8 && Math.hypot(LV[p], LV[p+2]) < 0.8) LT[i] = 3;
+    }
+  }
+}
+
+// ----- soft particles (billboards): type 0 smoke/dust (alpha), 2 fire (additive), 3 spark -----
+const MAXF = 2000;
+const FPOS = new Float32Array(MAXF * 3), FVEL = new Float32Array(MAXF * 3), FLIFE = new Float32Array(MAXF), FMAX = new Float32Array(MAXF);
+const FS0 = new Float32Array(MAXF), FS1 = new Float32Array(MAXF), FTYPE = new Uint8Array(MAXF), FCOL = new Float32Array(MAXF * 3);
+let fNext = 0;
+function fx(type, x, y, z, vx, vy, vz, life, s0, s1, r, g, b) {
+  const i = fNext; fNext = (fNext + 1) % MAXF;
+  const p = i * 3;
+  FPOS[p] = x; FPOS[p+1] = y; FPOS[p+2] = z; FVEL[p] = vx; FVEL[p+1] = vy; FVEL[p+2] = vz;
+  FLIFE[i] = FMAX[i] = life; FS0[i] = s0; FS1[i] = s1; FTYPE[i] = type + 1;
+  FCOL[p] = r; FCOL[p+1] = g; FCOL[p+2] = b;
+}
+function fxDust(x, y, z, s, n) {
+  n = n || 1;
+  for (let k = 0; k < n; k++) {
+    const t = rr(-0.05, 0.05);
+    fx(0, x + rr(-0.6, 0.6), y + rr(0, 0.6), z + rr(-0.6, 0.6), rr(-1, 1) * s * 0.4, rr(0.3, 1.2) + s * 0.1, rr(-1, 1) * s * 0.4,
+      rr(1.8, 3.6), rr(0.8, 1.6), rr(4, 9), 0.58 + t, 0.52 + t, 0.44 + t);
+  }
+}
+function fxSmoke(x, y, z) { fx(0, x, y, z, rr(-0.6, 0.6), rr(2, 4), rr(-0.6, 0.6), rr(4, 8), rr(0.8, 1.4), rr(5, 10), 0.10, 0.10, 0.11); }
+function fxFire(x, y, z) { fx(2, x + rr(-0.4, 0.4), y, z + rr(-0.4, 0.4), rr(-0.7, 0.7), rr(1.5, 3.5), rr(-0.7, 0.7), rr(0.5, 1.1), rr(1.2, 2), 0.3, 1, 0.5, 0.12); }
+function fxSpark(x, y, z, vx, vy, vz) { fx(3, x, y, z, vx + rr(-4, 4), vy + rr(0, 5), vz + rr(-4, 4), rr(0.3, 0.7), 0.25, 0.1, 1, 0.8, 0.4); }
+function updateFX(dt) {
+  for (let i = 0; i < MAXF; i++) {
+    if (FLIFE[i] <= 0) continue;
+    FLIFE[i] -= dt;
+    const p = i * 3, t = FTYPE[i] - 1;
+    if (t === 3) FVEL[p+1] -= G * dt * 0.8;
+    else { const d = Math.exp(-dt * (t === 0 ? 0.6 : 1.2)); FVEL[p] *= d; FVEL[p+1] = FVEL[p+1] * d + (t === 2 ? 2 * dt : 0.35 * dt); FVEL[p+2] *= d; }
+    FPOS[p] += FVEL[p] * dt; FPOS[p+1] += FVEL[p+1] * dt; FPOS[p+2] += FVEL[p+2] * dt;
+  }
+}
+
+// ----- plane damage effects: torn panels fly off, fuel burns -----
+const _com = [0, 0, 0, 0, 0, 0];
+function planeEffects(dt) {
+  for (let t = 0; t < TRDONE.length; t++) {
+    if (TRDONE[t]) continue;
+    if (CL[TRE[t*3]] && CL[TRE[t*3+1]] && CL[TRE[t*3+2]]) continue;
+    TRDONE[t] = 1;
+    const a = TRI[t*3] * 3, b = TRI[t*3+1] * 3, c = TRI[t*3+2] * 3;
+    spawnShard((X[a] + X[b] + X[c]) / 3, (X[a+1] + X[b+1] + X[c+1]) / 3, (X[a+2] + X[b+2] + X[c+2]) / 3,
+      (V[a] + V[b] + V[c]) / 3 + rr(-3, 3), (V[a+1] + V[b+1] + V[c+1]) / 3 + rr(0, 4), (V[a+2] + V[b+2] + V[c+2]) / 3 + rr(-3, 3),
+      rr(0.7, 1.5), TRC[t*3], TRC[t*3+1], TRC[t*3+2], 1);
+  }
+  for (const c of brokenQ) {
+    const a = CA[c], b = CB[c];
+    for (const n of [a, b]) if (n < PLN) {
+      if (isFuelNode(n) && BURN[n] <= 0 && rnd() < 0.5) BURN[n] = rr(14, 30);
+      if (rnd() < 0.5) fxSpark(X[n*3], X[n*3+1], X[n*3+2], V[n*3] * 0.3, 2, V[n*3+2] * 0.3);
+    }
+  }
+  brokenQ.length = 0;
+  for (let i = 0; i < PLN; i++) {
+    if (BURN[i] <= 0) continue;
+    BURN[i] -= dt;
+    const p = i * 3, k = Math.min(1, BURN[i] / 6);
+    if (rnd() < 0.8 * k) fxFire(X[p], X[p+1], X[p+2]);
+    if (rnd() < 0.45) fxSmoke(X[p], X[p+1] + 0.5, X[p+2]);
+  }
+}
+
+/* ===== STEP + SCENARIOS ===== */
+const SUB = 3, ITER = 4;
+let PLC = 0;                    // number of plane beams
+let simT = 0;
+
+function step(dt) {
+  dt = Math.min(dt, 1 / 30);
+  const h = dt / SUB; HSUB = h;
+  for (let s = 0; s < SUB; s++) {
+    for (let i = 0; i < NP; i++) {
+      if (IM[i] === 0) continue;
+      const p = i * 3;
+      V[p+1] -= G * h;
+      if (i < PLN) { const k = 1 / (1 + 0.0005 * h * Math.sqrt(V[p]*V[p] + V[p+1]*V[p+1] + V[p+2]*V[p+2])); V[p] *= k; V[p+1] *= k; V[p+2] *= k; }
+      PX[p] = X[p]; PX[p+1] = X[p+1]; PX[p+2] = X[p+2];
+      X[p] += V[p] * h; X[p+1] += V[p+1] * h; X[p+2] += V[p+2] * h;
+    }
+    buildHash();
+    for (let it = 0; it < ITER; it++) {
+      solveC();
+      const first = it === 0;
+      const cc = (it & 1) === 0;
+      for (let i = 0; i < PLN; i++) { nodeTerrain(i, first); if (cc) nodeBlocks(i, first); }
+      for (let b = 0; b < NB; b++) if (B_ST[b] === 1) { groundBlock(b, first); if (it === 0 && B_ST[b] === 1) blockBlocks(b, first); }
+    }
+    const ih = 1 / h;
+    for (let i = 0; i < NP; i++) {
+      if (IM[i] === 0) continue;
+      const p = i * 3;
+      V[p] = (X[p] - PX[p]) * ih; V[p+1] = (X[p+1] - PX[p+1]) * ih; V[p+2] = (X[p+2] - PX[p+2]) * ih;
+      if (CONT[i]) { CONT[i] = 0; if (V[p+1] > 0) V[p+1] *= 0.3; }   // soil does not bounce
+    }
+    updatePlastic(); dampC();
+  }
+  simT += dt;
+  slump();
+  if (supportDirty) evalSupport();
+  planeEffects(dt); updateLight(dt); updateFX(dt);
+}
+
+function planeStats() {
+  let alive = 0;
+  for (let c = 0; c < PLC; c++) if (CL[c]) alive++;
+  planeCOM(_com);
+  return { integrity: alive / PLC, speed: Math.hypot(_com[3], _com[4], _com[5]), alt: _com[1], blocks: blocksLost, soil: soilNet(), com: _com };
+}
+
+const SCEN = [
+  { id: 'belly', name: 'Belly landing', info: 'Gear-up slide across a ploughed field', pos: [0, 11, -230], pitch: -0.03, roll: 0.09, thr: 0.32, bias: 6.8, build: [] },
+  { id: 'dive', name: 'Nose dive', info: 'Steep dive straight into the soil', pos: [0, 230, -120], pitch: 1.15, thr: 0.7, bias: 0, build: [] },
+  { id: 'tower', name: 'Hit the tower', info: 'Level strike on a 14 storey block', pos: [0, 27, -150], pitch: 0, thr: 0.5, bias: 0, build: ['tower'] },
+  { id: 'warehouse', name: 'Warehouse run', info: 'Low pass into a long warehouse', pos: [0, 7.2, -170], pitch: 0.0, thr: 0.35, bias: 0, build: ['warehouse'] },
+  { id: 'free', name: 'Free flight', info: 'You fly. Pick your own crash.', pos: [0, 150, -230], pitch: 0.05, thr: 0.6, bias: 0, gear: true, build: ['tower', 'warehouse', 'houses'] },
+];
+const BLD_DEF = {
+  tower: () => addBuilding(0, 85, 6, 14, 6, { tint: [0.60, 0.62, 0.66], hp: 4800 }),
+  warehouse: (free) => addBuilding(free ? -62 : 0, free ? 20 : 70, 14, 3, 8, { tint: [0.70, 0.66, 0.58], hp: 2200, slabEvery: 9 }),
+  houses: () => { addBuilding(45, 115, 4, 5, 4, { tint: [0.74, 0.62, 0.52], hp: 2500 }); addBuilding(-38, 120, 4, 4, 4, { tint: [0.66, 0.70, 0.72], hp: 2500 }); },
+};
+
+function loadScenario(s) {
+  _s = 1337; simT = 0; soilMoved = 0;
+  FL.p = s.pos.slice(); FL.q = qmul(qaxis(1, 0, 0, s.pitch), qaxis(0, 0, 1, s.roll || 0)); FL.s = 52 + 70 * s.thr; FL.thr = s.thr; FL.pitch = FL.roll = FL.yaw = 0; FL.sink = 0; FL.bias = s.bias;
+  buildPlane(!!s.gear); PLC = NC;
+  _fuelSet.clear(); for (const n of FUEL) _fuelSet.add(n); for (const n of ENG) _fuelSet.add(n);
+  resetBuildings();
+  const pads = [];
+  for (const k of s.build) {
+    if (k === 'tower') { BLD_DEF.tower(); pads.push([0, 85, 8, 8]); }
+    if (k === 'warehouse') { const f = s.id === 'free'; BLD_DEF.warehouse(f); pads.push(f ? [-62, 20, 18, 11] : [0, 70, 18, 11]); }
+    if (k === 'houses') { BLD_DEF.houses(); pads.push([45, 115, 7, 7], [-38, 120, 7, 7]); }
+  }
+  buildHash();
+  initTerrain(pads);
+  for (let l = 0; l < MAXL; l++) LT[l] = 0;
+  FLIFE.fill(0);
+  setRigid(1 / 60);
+}
+
+/* ===== RENDERER (WebGL2): setup, shaders ===== */
+let gl, canvas, GLOK = false;
+const M = {
+  persp(f, a, n, fa) { const t = 1 / Math.tan(f / 2), nf = 1 / (n - fa); return new Float32Array([t / a, 0, 0, 0, 0, t, 0, 0, 0, 0, (fa + n) * nf, -1, 0, 0, 2 * fa * n * nf, 0]); },
+  look(e, c, u) {
+    let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2], l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+    let xx = u[1] * zz - u[2] * zy, xy = u[2] * zx - u[0] * zz, xz = u[0] * zy - u[1] * zx; l = Math.hypot(xx, xy, xz); xx /= l; xy /= l; xz /= l;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    return { m: new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]), r: [xx, xy, xz], u: [yx, yy, yz], f: [-zx, -zy, -zz] };
+  },
+  mul(a, b) { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + j] * b[i * 4 + k]; o[i * 4 + j] = s; } return o; },
+};
+const SUN = (() => { const v = [0.45, 0.78, 0.38], l = Math.hypot(...v); return v.map(x => x / l); })();
+
+function compile(vs, fs) {
+  const mk = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o) + '\n' + s.slice(0, 60)); return o; };
+  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name.replace('[0]', '')] = gl.getUniformLocation(p, a.name); }
+  return { p, u };
+}
+const HDR = '#version 300 es\nprecision highp float;\nprecision highp int;\n';
+const FOGGLSL = `
+uniform vec3 uCam; uniform vec3 uSun;
+vec3 fogIt(vec3 c, vec3 wp){ float d=length(wp-uCam); float f=1.0-exp(-d*0.0042); vec3 fc=mix(vec3(0.74,0.80,0.86),vec3(0.86,0.84,0.80),max(0.0,dot(normalize(wp-uCam),uSun))*0.6); return mix(c,fc,clamp(f,0.0,0.92)); }
+float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+`;
+const P = {};
+function initGL(cv) {
+  canvas = cv;
+  gl = cv.getContext('webgl2', { antialias: true, stencil: true, alpha: false, powerPreference: 'high-performance' });
+  if (!gl) return false;
+  // sky
+  P.sky = compile(HDR + `out vec2 vP; void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); vP=p*2.0-1.0; gl_Position=vec4(vP,1.0,1.0); }`,
+    HDR + `in vec2 vP; out vec4 o; uniform vec3 uR,uU,uF; uniform vec2 uT; uniform vec3 uSun;
+    void main(){ vec3 d=normalize(uF+uR*vP.x*uT.x+uU*vP.y*uT.y); float h=clamp(d.y,0.0,1.0);
+      vec3 col=mix(vec3(0.80,0.85,0.90),vec3(0.28,0.47,0.80),pow(h,0.55));
+      float s=max(0.0,dot(d,uSun)); col+=vec3(1.0,0.85,0.6)*(pow(s,600.0)*2.0+pow(s,8.0)*0.18);
+      if(d.y<0.0) col=vec3(0.74,0.80,0.86); o=vec4(col,1.0); }`);
+  // terrain (heightfield read from a float texture)
+  P.ter = compile(HDR + `in vec2 aIJ; uniform mat4 uVP; uniform sampler2D uH; uniform vec3 uOrg; uniform int uFlat;
+    out vec3 vW; out vec3 vN; out float vD;
+    void main(){
+      if(uFlat==1){ vW=vec3(aIJ.x,-0.06,aIJ.y); vN=vec3(0,1,0); vD=0.0; gl_Position=uVP*vec4(vW,1.0); return; }
+      ivec2 c=ivec2(aIJ); ivec2 sz=textureSize(uH,0);
+      vec2 hd=texelFetch(uH,c,0).rg;
+      float hl=texelFetch(uH,clamp(c+ivec2(-1,0),ivec2(0),sz-1),0).r, hr=texelFetch(uH,clamp(c+ivec2(1,0),ivec2(0),sz-1),0).r;
+      float hb=texelFetch(uH,clamp(c+ivec2(0,-1),ivec2(0),sz-1),0).r, hf=texelFetch(uH,clamp(c+ivec2(0,1),ivec2(0),sz-1),0).r;
+      vN=normalize(vec3(hl-hr,2.0*uOrg.z,hb-hf)); vD=hd.g;
+      vW=vec3(uOrg.x+aIJ.x*uOrg.z,hd.r,uOrg.y+aIJ.y*uOrg.z); gl_Position=uVP*vec4(vW,1.0); }`,
+    HDR + FOGGLSL + `in vec3 vW; in vec3 vN; in float vD; out vec4 o;
+    void main(){
+      vec2 q=vW.xz; float n=vnoise(q*0.12)*0.5+vnoise(q*0.7)*0.3+vnoise(q*3.1)*0.2;
+      float rows=0.5+0.5*sin(q.x*2.6+vnoise(q*0.05)*6.0);
+      vec3 field=mix(vec3(0.33,0.38,0.17),vec3(0.40,0.34,0.17),rows*0.6)*(0.78+0.5*n);
+      vec3 soil=mix(vec3(0.34,0.24,0.15),vec3(0.20,0.14,0.09),clamp(vD*1.1,0.0,1.0))*(0.8+0.45*vnoise(q*1.7));
+      float dd=smoothstep(0.05,0.55,vD);
+      vec3 col=mix(field,soil,dd);
+      float steep=1.0-clamp(vN.y,0.0,1.0); col=mix(col,vec3(0.30,0.22,0.15),smoothstep(0.12,0.4,steep)*0.5);
+      float l=max(dot(normalize(vN),uSun),0.0); vec3 lit=col*(0.40+0.75*l+0.12*vN.y);
+      o=vec4(fogIt(lit,vW),1.0); }`);
+  // lit triangle soup (plane skin)
+  P.skin = compile(HDR + `in vec3 aP; in vec3 aN; in vec3 aC; uniform mat4 uVP; out vec3 vW; out vec3 vN; out vec3 vC;
+    void main(){ vW=aP; vN=aN; vC=aC; gl_Position=uVP*vec4(aP,1.0); }`,
+    HDR + FOGGLSL + `in vec3 vW; in vec3 vN; in vec3 vC; out vec4 o;
+    vec3 envC(vec3 r){ float h=clamp(r.y,0.0,1.0); vec3 sky=mix(vec3(0.78,0.84,0.90),vec3(0.26,0.45,0.80),pow(h,0.5)); vec3 gnd=vec3(0.30,0.32,0.26); return r.y>0.0?sky:mix(vec3(0.62,0.68,0.74),gnd,clamp(-r.y*3.0,0.0,1.0)); }
+    void main(){ vec3 n=normalize(vN); vec3 v=normalize(uCam-vW); if(dot(n,v)<0.0) n=-n;
+      float l=max(dot(n,uSun),0.0); vec3 h=normalize(uSun+v); float sp=pow(max(dot(n,h),0.0),70.0);
+      float fr=pow(1.0-max(dot(n,v),0.0),3.0);
+      vec3 col=vC*(0.36+0.80*l+0.18*n.y);
+      col=mix(col,envC(reflect(-v,n)),0.10+0.38*fr)+vec3(1.0,0.97,0.9)*sp*0.55;
+      o=vec4(fogIt(col,vW),1.0); }`);
+  // planar shadow
+  P.shd = compile(HDR + `in vec3 aP; uniform mat4 uVP; uniform vec3 uSun; uniform float uY;
+    void main(){ vec3 p=aP-uSun*((aP.y-uY)/uSun.y); gl_Position=uVP*vec4(p.x,uY,p.z,1.0); }`,
+    HDR + `out vec4 o; void main(){ o=vec4(0.0,0.0,0.0,0.38); }`);
+  // instanced cubes
+  P.cube = compile(HDR + `in vec3 aP; in vec3 aN; in vec3 iPos; in vec3 iScl; in vec4 iQ; in vec4 iCol; uniform mat4 uVP;
+    out vec3 vW; out vec3 vN; out vec3 vC; out vec3 vL; out float vK;
+    vec3 rot(vec4 q, vec3 v){ vec3 t=2.0*cross(q.xyz,v); return v+q.w*t+cross(q.xyz,t); }
+    void main(){ vec3 lp=aP*iScl; vW=iPos+rot(iQ,lp); vN=rot(iQ,aN); vC=iCol.rgb; vK=iCol.a; vL=aP; gl_Position=uVP*vec4(vW,1.0); }`,
+    HDR + FOGGLSL + `in vec3 vW; in vec3 vN; in vec3 vC; in vec3 vL; in float vK; out vec4 o;
+    void main(){ vec3 n=normalize(vN); vec3 col=vC;
+      if(vK>0.5 && abs(vL.y)<0.499 && (abs(vL.x)>0.499||abs(vL.z)>0.499)){
+        float u=abs(vL.x)>0.499?vL.z:vL.x; float w=step(abs(u),0.3)*step(abs(vL.y+0.02),0.2);
+        col=mix(col,vec3(0.12,0.20,0.30)+vec3(0.25,0.3,0.35)*(0.5+0.5*n.y)*0.5,w); }
+      if(vK>1.5 && abs(vL.y)>0.499) col*=0.8;
+      float l=max(dot(n,uSun),0.0); col*=0.38+0.8*l+0.15*n.y;
+      float ed=max(abs(vL.x),max(abs(vL.y),abs(vL.z))); col*=1.0-0.18*smoothstep(0.44,0.5,ed);
+      o=vec4(fogIt(col,vW),1.0); }`);
+  // soft particles
+  P.pts = compile(HDR + `in vec3 aP; in float aS; in vec4 aC; uniform mat4 uVP; uniform float uScale; out vec4 vC;
+    void main(){ gl_Position=uVP*vec4(aP,1.0); gl_PointSize=clamp(aS*uScale/max(gl_Position.w,0.1),1.0,300.0); vC=aC; }`,
+    HDR + `in vec4 vC; out vec4 o; uniform float uAdd;
+    void main(){ vec2 c=gl_PointCoord*2.0-1.0; float r=dot(c,c); if(r>1.0) discard; float a=(1.0-r); a*=a;
+      o=vec4(vC.rgb, vC.a*a); }`);
+  GLOK = true; return true;
+}
+
+/* ===== RENDERER: buffers + frame ===== */
+const R = {};
+function attr(prog, name, size, stride, offset, divisor) {
+  const l = gl.getAttribLocation(prog.p, name); if (l < 0) return;
+  gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, stride, offset);
+  if (divisor) gl.vertexAttribDivisor(l, divisor);
+}
+function initBuffers() {
+  // terrain grid
+  const ij = new Float32Array(NX * NZ * 2);
+  for (let z = 0; z < NZ; z++) for (let x = 0; x < NX; x++) { ij[(z * NX + x) * 2] = x; ij[(z * NX + x) * 2 + 1] = z; }
+  const idx = new Uint32Array((NX - 1) * (NZ - 1) * 6); let n = 0;
+  for (let z = 0; z < NZ - 1; z++) for (let x = 0; x < NX - 1; x++) {
+    const a = z * NX + x, b = a + 1, c = a + NX, d = c + 1;
+    idx[n++] = a; idx[n++] = c; idx[n++] = b; idx[n++] = b; idx[n++] = c; idx[n++] = d;
+  }
+  R.terN = idx.length;
+  R.terVAO = gl.createVertexArray(); gl.bindVertexArray(R.terVAO);
+  const tv = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, tv); gl.bufferData(gl.ARRAY_BUFFER, ij, gl.STATIC_DRAW);
+  attr(P.ter, 'aIJ', 2, 0, 0);
+  const ti = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ti); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+  R.gndVAO = gl.createVertexArray(); gl.bindVertexArray(R.gndVAO);
+  const gv = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, gv);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-4000, -4000, 4000, -4000, -4000, 4000, 4000, 4000]), gl.STATIC_DRAW);
+  attr(P.ter, 'aIJ', 2, 0, 0);
+  R.tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, R.tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, NX, NZ, 0, gl.RG, gl.FLOAT, null);
+  R.rows = new Float32Array(NX * NZ * 2);
+  // plane skin
+  R.skinBuf = gl.createBuffer(); R.skinData = new Float32Array(1200 * 27);
+  gl.bindBuffer(gl.ARRAY_BUFFER, R.skinBuf); gl.bufferData(gl.ARRAY_BUFFER, R.skinData.byteLength, gl.DYNAMIC_DRAW);
+  R.skinVAO = gl.createVertexArray(); gl.bindVertexArray(R.skinVAO);
+  attr(P.skin, 'aP', 3, 36, 0); attr(P.skin, 'aN', 3, 36, 12); attr(P.skin, 'aC', 3, 36, 24);
+  R.shdVAO = gl.createVertexArray(); gl.bindVertexArray(R.shdVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER, R.skinBuf); attr(P.shd, 'aP', 3, 36, 0);
+  // cubes
+  const F = [[1,0,0,  1,-1,-1, 1,1,-1, 1,1,1, 1,-1,1], [-1,0,0,  -1,-1,1, -1,1,1, -1,1,-1, -1,-1,-1], [0,1,0,  -1,1,-1, -1,1,1, 1,1,1, 1,1,-1],
+             [0,-1,0,  -1,-1,1, -1,-1,-1, 1,-1,-1, 1,-1,1], [0,0,1,  -1,-1,1, 1,-1,1, 1,1,1, -1,1,1], [0,0,-1,  1,-1,-1, -1,-1,-1, -1,1,-1, 1,1,-1]];
+  const cv = []; for (const f of F) for (const k of [0, 1, 2, 0, 2, 3]) cv.push(f[3 + k * 3] * 0.5, f[4 + k * 3] * 0.5, f[5 + k * 3] * 0.5, f[0], f[1], f[2]);
+  R.cubeN = 36;
+  R.cubeVAO = gl.createVertexArray(); gl.bindVertexArray(R.cubeVAO);
+  const cb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, cb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cv), gl.STATIC_DRAW);
+  attr(P.cube, 'aP', 3, 24, 0); attr(P.cube, 'aN', 3, 24, 12);
+  R.instBuf = gl.createBuffer(); R.instMax = MAXB + MAXL + 16; R.inst = new Float32Array(R.instMax * 14);
+  gl.bindBuffer(gl.ARRAY_BUFFER, R.instBuf); gl.bufferData(gl.ARRAY_BUFFER, R.inst.byteLength, gl.DYNAMIC_DRAW);
+  attr(P.cube, 'iPos', 3, 56, 0, 1); attr(P.cube, 'iScl', 3, 56, 12, 1); attr(P.cube, 'iQ', 4, 56, 24, 1); attr(P.cube, 'iCol', 4, 56, 40, 1);
+  // points
+  R.ptsBuf = [gl.createBuffer(), gl.createBuffer()]; R.ptsData = [new Float32Array(MAXF * 8), new Float32Array(MAXF * 8)]; R.ptsVAO = [];
+  for (let k = 0; k < 2; k++) {
+    R.ptsVAO[k] = gl.createVertexArray(); gl.bindVertexArray(R.ptsVAO[k]);
+    gl.bindBuffer(gl.ARRAY_BUFFER, R.ptsBuf[k]); gl.bufferData(gl.ARRAY_BUFFER, R.ptsData[k].byteLength, gl.DYNAMIC_DRAW);
+    attr(P.pts, 'aP', 3, 32, 0); attr(P.pts, 'aS', 1, 32, 12); attr(P.pts, 'aC', 4, 32, 16);
+  }
+  gl.bindVertexArray(null);
+}
+
+function uploadTerrain(all) {
+  if (!all && dirtyZ1 < dirtyZ0) return;
+  const z0 = all ? 0 : Math.max(0, dirtyZ0), z1 = all ? NZ - 1 : Math.min(NZ - 1, dirtyZ1), rows = z1 - z0 + 1, o = R.rows;
+  for (let k = z0 * NX, j = 0; k < (z1 + 1) * NX; k++, j += 2) { o[j] = H[k]; o[j + 1] = DS[k]; }
+  gl.bindTexture(gl.TEXTURE_2D, R.tex);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, z0, NX, rows, gl.RG, gl.FLOAT, o.subarray(0, rows * NX * 2));
+  dirtyZ0 = NZ; dirtyZ1 = -1;
+}
+
+const NN = new Float32Array(MAXP * 3);
+function buildSkin() {
+  const d = R.skinData, T = TRDONE.length;
+  if (!R.tn || R.tn.length < T * 3) { R.tn = new Float32Array(T * 3); R.ta = new Uint8Array(T); }
+  const tn = R.tn, ta = R.ta; let n = 0;
+  NN.fill(0, 0, PLN * 3);
+  for (let t = 0; t < T; t++) {
+    if (TRDONE[t] || !CL[TRE[t*3]] || !CL[TRE[t*3+1]] || !CL[TRE[t*3+2]]) { ta[t] = 0; continue; }
+    ta[t] = 1;
+    const a = TRI[t*3], b = TRI[t*3+1], c = TRI[t*3+2], a3 = a * 3, b3 = b * 3, c3 = c * 3;
+    const ux = X[b3] - X[a3], uy = X[b3+1] - X[a3+1], uz = X[b3+2] - X[a3+2], vx = X[c3] - X[a3], vy = X[c3+1] - X[a3+1], vz = X[c3+2] - X[a3+2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = 1 / (Math.hypot(nx, ny, nz) + 1e-9);
+    tn[t*3] = nx * l; tn[t*3+1] = ny * l; tn[t*3+2] = nz * l;
+    if (TSM[t]) for (const q of [a3, b3, c3]) { NN[q] += nx; NN[q+1] += ny; NN[q+2] += nz; }
+  }
+  for (let t = 0; t < T; t++) {
+    if (!ta[t]) continue;
+    const ia = TRI[t*3], ib = TRI[t*3+1], ic = TRI[t*3+2];
+    const avg = (DMG[ia] + DMG[ib] + DMG[ic]) / 3, dm = Math.min(0.5, avg * 0.55), k = 1 - dm;
+    const f = clamp(avg * 2.5, 0, 1), sm = TSM[t];
+    const r = TRC[t*3] * k + 0.06 * dm, g = TRC[t*3+1] * k + 0.05 * dm, bl = TRC[t*3+2] * k + 0.04 * dm;
+    const fx = tn[t*3], fy = tn[t*3+1], fz2 = tn[t*3+2];
+    for (const q of [ia, ib, ic]) {
+      let nx = fx, ny = fy, nz = fz2;
+      if (sm) {
+        const q3 = q * 3, sl = 1 / (Math.hypot(NN[q3], NN[q3+1], NN[q3+2]) + 1e-9);
+        let sx = NN[q3] * sl, sy = NN[q3+1] * sl, sz = NN[q3+2] * sl;
+        if (sx * fx + sy * fy + sz * fz2 < 0) { sx = -sx; sy = -sy; sz = -sz; }
+        nx = sx + (fx - sx) * f; ny = sy + (fy - sy) * f; nz = sz + (fz2 - sz) * f;
+        const l2 = 1 / (Math.hypot(nx, ny, nz) + 1e-9); nx *= l2; ny *= l2; nz *= l2;
+      }
+      d[n++] = X[q*3]; d[n++] = X[q*3+1]; d[n++] = X[q*3+2]; d[n++] = nx; d[n++] = ny; d[n++] = nz; d[n++] = r; d[n++] = g; d[n++] = bl;
+    }
+  }
+  R.skinN = n / 9;
+  gl.bindBuffer(gl.ARRAY_BUFFER, R.skinBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d, 0, n);
+}
+
+function buildInstances() {
+  const d = R.inst; let n = 0;
+  const put = (x, y, z, sx, sy, sz, qx, qy, qz, qw, r, g, b, k) => { d[n++] = x; d[n++] = y; d[n++] = z; d[n++] = sx; d[n++] = sy; d[n++] = sz; d[n++] = qx; d[n++] = qy; d[n++] = qz; d[n++] = qw; d[n++] = r; d[n++] = g; d[n++] = b; d[n++] = k; };
+  for (let b = 0; b < NB; b++) {
+    if (B_ST[b] === 2) continue;
+    const p = (NB0 + b) * 3, dk = 1 - Math.min(0.35, B_DMG[b] / B_HP[b] * 0.35);
+    put(X[p], X[p+1], X[p+2], BS * 0.985, BS * 0.985, BS * 0.985, 0, 0, 0, 1, B_COL[b*3] * dk, B_COL[b*3+1] * dk, B_COL[b*3+2] * dk, B_KIND[b] ? 2 : 1);
+  }
+  for (const g of GEAR) {
+    const a = g[0] * 3, b = g[1] * 3, dx = X[b] - X[a], dy = X[b+1] - X[a+1], dz = X[b+2] - X[a+2], l = Math.hypot(dx, dy, dz) + 1e-6, ux = dx / l, uy = dy / l, uz = dz / l;
+    let qx = uz, qy = 0, qz = -ux, qw = 1 + uy; const ql = Math.hypot(qx, qy, qz, qw);
+    if (ql < 1e-5) { qx = 1; qy = 0; qz = 0; qw = 0; } else { qx /= ql; qy /= ql; qz /= ql; qw /= ql; }
+    put((X[a] + X[b]) / 2, (X[a+1] + X[b+1]) / 2, (X[a+2] + X[b+2]) / 2, 0.22, l, 0.22, qx, qy, qz, qw, 0.30, 0.31, 0.34, 0);
+    put(X[b], X[b+1], X[b+2], 0.5, 1.1, 1.1, 0, 0, 0, 1, 0.06, 0.06, 0.07, 0);
+  }
+  for (let i = 0; i < MAXL; i++) {
+    if (!LT[i]) continue;
+    const p = i * 3, q = i * 4;
+    put(LP[p], LP[p+1], LP[p+2], LS[p], LS[p+1], LS[p+2], LQ[q], LQ[q+1], LQ[q+2], LQ[q+3], LCOL[p], LCOL[p+1], LCOL[p+2], 0);
+    if (n / 14 >= R.instMax - 1) break;
+  }
+  R.instN = n / 14;
+  gl.bindBuffer(gl.ARRAY_BUFFER, R.instBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, d, 0, n);
+}
+
+function buildPoints() {
+  const a = R.ptsData[0], f = R.ptsData[1]; let na = 0, nf = 0;
+  for (let i = 0; i < MAXF; i++) {
+    if (FLIFE[i] <= 0) continue;
+    const p = i * 3, age = 1 - FLIFE[i] / FMAX[i], t = FTYPE[i] - 1, sz = FS0[i] + (FS1[i] - FS0[i]) * age;
+    if (t === 0) {
+      const al = Math.min(1, age * 6) * (1 - age) * 0.6;
+      a[na++] = FPOS[p]; a[na++] = FPOS[p+1]; a[na++] = FPOS[p+2]; a[na++] = sz; a[na++] = FCOL[p]; a[na++] = FCOL[p+1]; a[na++] = FCOL[p+2]; a[na++] = al;
+    } else {
+      const al = t === 3 ? 1 : (1 - age) * 0.9, m = t === 3 ? 0 : age;
+      f[nf++] = FPOS[p]; f[nf++] = FPOS[p+1]; f[nf++] = FPOS[p+2]; f[nf++] = sz;
+      f[nf++] = FCOL[p] - m * 0.1; f[nf++] = FCOL[p+1] - m * 0.45; f[nf++] = FCOL[p+2] - m * 0.1; f[nf++] = al;
+    }
+  }
+  R.ptsN = [na / 8, nf / 8];
+  gl.bindBuffer(gl.ARRAY_BUFFER, R.ptsBuf[0]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a, 0, na);
+  gl.bindBuffer(gl.ARRAY_BUFFER, R.ptsBuf[1]); gl.bufferSubData(gl.ARRAY_BUFFER, 0, f, 0, nf);
+}
+
+function renderFrame(cam, shadowY) {
+  const W = canvas.width, Hh = canvas.height;
+  gl.viewport(0, 0, W, Hh);
+  gl.clearColor(0.74, 0.8, 0.86, 1); gl.clearStencil(0); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
+  const proj = M.persp(cam.fov, W / Hh, 0.5, 3500), view = M.look(cam.eye, cam.tgt, [0, 1, 0]), vp = M.mul(proj, view.m);
+  uploadTerrain(false); buildSkin(); buildInstances(); buildPoints();
+  gl.disable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+  // sky
+  gl.disable(gl.DEPTH_TEST); gl.useProgram(P.sky.p);
+  gl.uniform3fv(P.sky.u.uR, view.r); gl.uniform3fv(P.sky.u.uU, view.u); gl.uniform3fv(P.sky.u.uF, view.f);
+  gl.uniform2f(P.sky.u.uT, Math.tan(cam.fov / 2) * W / Hh, Math.tan(cam.fov / 2)); gl.uniform3fv(P.sky.u.uSun, SUN);
+  gl.bindVertexArray(R.gndVAO); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST);
+  // terrain + outer ground
+  gl.useProgram(P.ter.p); gl.uniformMatrix4fv(P.ter.u.uVP, false, vp); gl.uniform3fv(P.ter.u.uCam, cam.eye); gl.uniform3fv(P.ter.u.uSun, SUN);
+  gl.uniform3f(P.ter.u.uOrg, TX0, TZ0, TC); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, R.tex); gl.uniform1i(P.ter.u.uH, 0);
+  gl.uniform1i(P.ter.u.uFlat, 1); gl.bindVertexArray(R.gndVAO); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.uniform1i(P.ter.u.uFlat, 0); gl.bindVertexArray(R.terVAO); gl.drawElements(gl.TRIANGLES, R.terN, gl.UNSIGNED_INT, 0);
+  // cubes (buildings, debris, engines)
+  gl.useProgram(P.cube.p); gl.uniformMatrix4fv(P.cube.u.uVP, false, vp); gl.uniform3fv(P.cube.u.uCam, cam.eye); gl.uniform3fv(P.cube.u.uSun, SUN);
+  gl.bindVertexArray(R.cubeVAO); gl.drawArraysInstanced(gl.TRIANGLES, 0, R.cubeN, R.instN);
+  // plane skin
+  gl.useProgram(P.skin.p); gl.uniformMatrix4fv(P.skin.u.uVP, false, vp); gl.uniform3fv(P.skin.u.uCam, cam.eye); gl.uniform3fv(P.skin.u.uSun, SUN);
+  gl.bindVertexArray(R.skinVAO); gl.drawArrays(gl.TRIANGLES, 0, R.skinN);
+  // shadow of the plane, once per pixel via stencil
+  gl.useProgram(P.shd.p); gl.uniformMatrix4fv(P.shd.u.uVP, false, vp); gl.uniform3fv(P.shd.u.uSun, SUN); gl.uniform1f(P.shd.u.uY, shadowY + 0.06);
+  gl.enable(gl.STENCIL_TEST); gl.stencilFunc(gl.EQUAL, 0, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+  gl.bindVertexArray(R.shdVAO); gl.drawArrays(gl.TRIANGLES, 0, R.skinN);
+  gl.disable(gl.STENCIL_TEST);
+  // particles
+  gl.useProgram(P.pts.p); gl.uniformMatrix4fv(P.pts.u.uVP, false, vp); gl.uniform1f(P.pts.u.uScale, Hh * 0.5 * proj[5]);
+  gl.bindVertexArray(R.ptsVAO[0]); gl.drawArrays(gl.POINTS, 0, R.ptsN[0]);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  gl.bindVertexArray(R.ptsVAO[1]); gl.drawArrays(gl.POINTS, 0, R.ptsN[1]);
+  gl.disable(gl.BLEND); gl.depthMask(true); gl.bindVertexArray(null);
+  return view;
+}
+
+/* ===== GAME: loop, camera, input, HUD, audio ===== */
+const $ = id => document.getElementById(id);
+const Game = { mode: 'menu', scen: null, crashT: 0, tScale: 1, slow: false, camMode: 0, orbitT: 0, aliveN: 0, hudT: 0, soilTxt: '0', crashDir: [0, 0, 1] };
+const CAM = { eye: [0, 40, -300], tgt: [0, 30, -250], fov: 1.0, yaw: 0, pitch: 0, dist: 1, snap: true, track: [60, 6, -40] };
+const IN = { sx: 0, sy: 0, thr: 0.5, yaw: 0, keys: {} };
+
+function startScenario(i) {
+  const s = SCEN[i]; Game.scen = s; Game.idx = i;
+  loadScenario(s);
+  uploadTerrain(true);
+  Game.mode = 'fly'; Game.crashT = 0; Game.orbitT = 0; Game.aliveN = PLC; Game.soilTxt = '0';
+  IN.thr = s.thr; $('thr').value = Math.round(s.thr * 100); IN.sx = IN.sy = IN.yaw = 0;
+  CAM.snap = true; CAM.yaw = 0; CAM.pitch = 0; CAM.dist = 1;
+  const b = s.build.length ? (s.id === 'tower' ? [0, 85] : s.id === 'warehouse' ? [0, 70] : [0, 60]) : [0, -60];
+  CAM.track = [b[0] + 62, 5, b[1] - 38];
+  document.body.dataset.mode = 'fly';
+  $('menu').hidden = true; $('hud').hidden = false;
+  audioInit();
+}
+function toMenu() { Game.mode = 'menu'; $('menu').hidden = false; document.body.dataset.mode = 'menu'; }
+
+function beginCrash() {
+  Game.mode = 'crash'; Game.crashT = 0;
+  const f = qrot(FL.q, 0, 0, 1), l = Math.hypot(f[0], f[2]) || 1; Game.crashDir = [f[0] / l, 0, f[2] / l];
+  document.body.dataset.mode = 'crash';
+  audioCrash(1);
+}
+
+function frame(realDt) {
+  const dt0 = Math.min(realDt, 1 / 30);
+  Game.crashT += Game.mode === 'crash' ? dt0 : 0;
+  const slowImpact = Game.mode === 'crash' ? 0.3 + 0.7 * smooth(0, 2.2, Game.crashT) : 1;
+  const dt = dt0 * (Game.slow ? 0.25 : 1) * slowImpact;
+  if (Game.mode === 'fly') {
+    FL.thr = IN.thr; FL.pitch = IN.sy; FL.roll = IN.sx; FL.yaw = IN.yaw;
+    const k = IN.keys; if (k.ArrowUp || k.w) FL.pitch = 1; if (k.ArrowDown || k.s) FL.pitch = -1; if (k.ArrowLeft || k.a) FL.roll = -1; if (k.ArrowRight || k.d) FL.roll = 1;
+    if (k.q) FL.yaw = -1; if (k.e) FL.yaw = 1; if (k.Shift) IN.thr = Math.min(1, IN.thr + dt0 * 0.5); if (k.Control) IN.thr = Math.max(0, IN.thr - dt0 * 0.5);
+    $('thr').value = Math.round(IN.thr * 100);
+    for (let n = 0; n < 3; n++) {
+      flightStep(dt / 3); setRigid(dt / 3);
+      if (planeTouching()) {
+        for (let i = 0; i < PLN; i++) { const p = i * 3, h = dt / 3; PX[p] = X[p] - V[p] * h; PX[p+1] = X[p+1] - V[p+1] * h; PX[p+2] = X[p+2] - V[p+2] * h; }
+        beginCrash(); break;
+      }
+    }
+  } else if (Game.mode === 'crash') {
+    step(dt);
+    let alive = 0; for (let c = 0; c < PLC; c++) if (CL[c]) alive++;
+    if (alive < Game.aliveN) audioCrash(Math.min(0.7, (Game.aliveN - alive) / 25));
+    Game.aliveN = alive;
+  }
+  if (Game.mode !== 'menu') { updateCamera(dt0); }
+  Game.hudT -= dt0;
+  if (Game.hudT <= 0 && Game.mode !== 'menu') { Game.hudT = 0.25; updateHUD(); }
+  audioTick();
+}
+
+function planeCenter(out) {
+  if (Game.mode === 'fly') { out[0] = FL.p[0]; out[1] = FL.p[1]; out[2] = FL.p[2]; out[3] = out[4] = out[5] = 0; return out; }
+  return planeCOM(out);
+}
+const _c = [0, 0, 0, 0, 0, 0];
+function updateCamera(dt) {
+  planeCenter(_c);
+  let d = [0, 0, 1];
+  if (Game.mode === 'fly') { const f = qrot(FL.q, 0, 0, 1); d = f; } else d = Game.crashDir;
+  const m = Game.camMode, cx = _c[0], cy = _c[1], cz = _c[2];
+  let ex, ey, ez, tx = cx, ty = cy, tz = cz;
+  if (m === 0) {                                   // chase
+    const back = Game.mode === 'fly' ? 36 : 44, up = Game.mode === 'fly' ? 8 : 15;
+    const a = CAM.yaw + (Game.mode === 'crash' ? Game.orbitT * 0.05 : 0);
+    const dx = -d[0], dz = -d[2], l = Math.hypot(dx, dz) || 1;
+    const bx = dx / l, bz = dz / l, ca = Math.cos(a), sa = Math.sin(a);
+    const rx = bx * ca - bz * sa, rz = bx * sa + bz * ca;
+    ex = cx + rx * back * CAM.dist; ez = cz + rz * back * CAM.dist; ey = cy + up * CAM.dist + CAM.pitch * 30;
+    if (Game.mode === 'fly') { tx += d[0] * 14; ty += d[1] * 14; tz += d[2] * 14; }
+  } else if (m === 1) {                            // orbit
+    const a = CAM.yaw + 2.5 + Game.orbitT * 0.03, p = clamp(0.35 + CAM.pitch, -0.2, 1.4), r = 62 * CAM.dist;
+    ex = cx + Math.sin(a) * Math.cos(p) * r; ez = cz + Math.cos(a) * Math.cos(p) * r; ey = cy + Math.sin(p) * r + 4;
+  } else {                                         // trackside
+    ex = CAM.track[0]; ey = CAM.track[1]; ez = CAM.track[2];
+    if (Game.mode === 'crash' && cz > CAM.track[2] + 80) ez = cz - 60;
+  }
+  Game.orbitT += dt;
+  const gh = (inPatch(ex, ez) ? hAt(ex, ez) : 0) + 3; if (ey < gh) ey = gh;
+  const k = CAM.snap ? 1 : 1 - Math.exp(-dt * (m === 2 ? 20 : 3.2));
+  CAM.eye[0] += (ex - CAM.eye[0]) * k; CAM.eye[1] += (ey - CAM.eye[1]) * k; CAM.eye[2] += (ez - CAM.eye[2]) * k;
+  const kt = CAM.snap ? 1 : 1 - Math.exp(-dt * 6);
+  CAM.tgt[0] += (tx - CAM.tgt[0]) * kt; CAM.tgt[1] += (ty - CAM.tgt[1]) * kt; CAM.tgt[2] += (tz - CAM.tgt[2]) * kt;
+  CAM.snap = false; CAM.fov = 0.95 + (Game.mode === 'fly' ? Math.min(0.12, (FL.s - 60) * 0.002) : 0);
+}
+
+function updateHUD() {
+  planeCenter(_c);
+  const st = Game.mode === 'crash' ? planeStats() : { speed: FL.s, alt: FL.p[1] - 1, integrity: 1, blocks: 0 };
+  $('hSpd').textContent = Math.round(st.speed * 3.6); $('hAlt').textContent = Math.max(0, Math.round(st.alt));
+  $('hInt').textContent = Math.round(st.integrity * 100) + '%'; $('hBlk').textContent = st.blocks;
+  if (Game.mode === 'crash') $('hSoil').textContent = Math.round(st.soil);
+  else $('hSoil').textContent = '0';
+  $('hInt').parentElement.dataset.low = st.integrity < 0.7 ? '1' : '0';
+}
+
+/* ---- input ---- */
+function bindInput() {
+  const stick = $('stick'), knob = $('knob'); let sp = null, c0 = null;
+  const setStick = (x, y) => { const R = 54, l = Math.hypot(x, y), k = l > R ? R / l : 1; x *= k; y *= k; knob.style.transform = `translate(${x}px,${y}px)`; IN.sx = x / R; IN.sy = -y / R; };
+  stick.addEventListener('pointerdown', e => { sp = e.pointerId; stick.setPointerCapture(sp); const r = stick.getBoundingClientRect(); c0 = [r.left + r.width / 2, r.top + r.height / 2]; setStick(e.clientX - c0[0], e.clientY - c0[1]); e.preventDefault(); });
+  stick.addEventListener('pointermove', e => { if (e.pointerId === sp) setStick(e.clientX - c0[0], e.clientY - c0[1]); });
+  const endS = e => { if (e.pointerId === sp) { sp = null; setStick(0, 0); } };
+  stick.addEventListener('pointerup', endS); stick.addEventListener('pointercancel', endS);
+  $('thr').addEventListener('input', e => { IN.thr = e.target.value / 100; });
+  for (const [id, v] of [['yL', -1], ['yR', 1]]) {
+    const b = $(id); b.addEventListener('pointerdown', e => { IN.yaw = v; b.setPointerCapture(e.pointerId); e.preventDefault(); });
+    const up = () => { IN.yaw = 0; }; b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
+  }
+  addEventListener('keydown', e => { IN.keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = true;
+    if (e.key === 'c') cycleCam(); if (e.key === 'r' && Game.scen) startScenario(Game.idx); if (e.key === 't') toggleSlow(); if (e.key === 'Escape') toMenu(); });
+  addEventListener('keyup', e => { IN.keys[e.key.length === 1 ? e.key.toLowerCase() : e.key] = false; });
+  // drag canvas to orbit camera, pinch to zoom
+  const pts = new Map(); let pd = 0;
+  canvas.addEventListener('pointerdown', e => { pts.set(e.pointerId, [e.clientX, e.clientY]); canvas.setPointerCapture(e.pointerId); if (pts.size === 2) { const a = [...pts.values()]; pd = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); } });
+  canvas.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; const o = pts.get(e.pointerId);
+    if (pts.size === 1) { CAM.yaw -= (e.clientX - o[0]) * 0.006; CAM.pitch = clamp(CAM.pitch + (e.clientY - o[1]) * 0.004, -0.6, 1.2); }
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) { const a = [...pts.values()], d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); CAM.dist = clamp(CAM.dist * pd / d, 0.35, 3); pd = d; }
+  });
+  const rel = e => pts.delete(e.pointerId); canvas.addEventListener('pointerup', rel); canvas.addEventListener('pointercancel', rel);
+  canvas.addEventListener('wheel', e => { CAM.dist = clamp(CAM.dist * (1 + e.deltaY * 0.001), 0.35, 3); e.preventDefault(); }, { passive: false });
+  $('bCam').onclick = cycleCam; $('bSlow').onclick = toggleSlow; $('bReset').onclick = () => Game.scen && startScenario(Game.idx); $('bMenu').onclick = toMenu;
+  const list = $('list');
+  SCEN.forEach((s, i) => { const b = document.createElement('button'); b.className = 'sc'; b.innerHTML = `<b>${s.name}</b><span>${s.info}</span>`; b.onclick = () => startScenario(i); list.appendChild(b); });
+}
+function cycleCam() { Game.camMode = (Game.camMode + 1) % 3; CAM.snap = true; $('bCam').textContent = ['Chase', 'Orbit', 'Track'][Game.camMode]; }
+function toggleSlow() { Game.slow = !Game.slow; $('bSlow').dataset.on = Game.slow ? '1' : '0'; }
+
+/* ---- audio (synthesised) ---- */
+let AC = null, eng = null, engG = null, noiseBuf = null;
+function audioInit() {
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    eng = AC.createOscillator(); eng.type = 'sawtooth'; const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500;
+    engG = AC.createGain(); engG.gain.value = 0; eng.connect(f); f.connect(engG); engG.connect(AC.destination); eng.start();
+    noiseBuf = AC.createBuffer(1, AC.sampleRate * 1.5, AC.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  } catch (e) { AC = null; }
+}
+function audioTick() {
+  if (!AC || !engG) return;
+  const on = Game.mode === 'fly' ? 0.05 : 0; engG.gain.setTargetAtTime(on, AC.currentTime, 0.2);
+  eng.frequency.setTargetAtTime(70 + IN.thr * 120, AC.currentTime, 0.2);
+}
+let lastCrunch = 0;
+function audioCrash(v) {
+  if (!AC || !noiseBuf) return; const t = AC.currentTime; if (t - lastCrunch < 0.06) return; lastCrunch = t;
+  const s = AC.createBufferSource(); s.buffer = noiseBuf; s.playbackRate.value = 0.6 + Math.random() * 0.8;
+  const f = AC.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300 + v * 1500;
+  const g = AC.createGain(); g.gain.setValueAtTime(0.5 * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35 + v * 0.9);
+  s.connect(f); f.connect(g); g.connect(AC.destination); s.start(t); s.stop(t + 1.3);
+}
+
+/* ---- boot ---- */
+let lastT = 0, fpsAcc = 0, fpsN = 0, dprScale = 1;
+function resize() {
+  const r = Math.min(window.devicePixelRatio || 1, 2) * dprScale, w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = Math.max(2, Math.round(w * r)); canvas.height = Math.max(2, Math.round(h * r));
+}
+function loop(t) {
+  const dt = lastT ? (t - lastT) / 1000 : 1 / 60; lastT = t;
+  fpsAcc += dt; fpsN++;
+  if (fpsN >= 90) { if (fpsAcc / fpsN > 0.027 && dprScale > 0.5) { dprScale *= 0.8; resize(); } fpsAcc = 0; fpsN = 0; }
+  try { frame(dt); } catch (e) { window.__err = String(e && e.stack || e); console.error(e); }
+  if (Game.mode !== 'menu') { planeCenter(_c); renderFrame(CAM, (inPatch(_c[0], _c[2]) ? hAt(_c[0], _c[2]) : 0)); }
+  else { menuFrame(t / 1000); }
+  requestAnimationFrame(loop);
+}
+function menuFrame(t) {                           // slow fly-around behind the menu
+  CAM.eye = [Math.sin(t * 0.08) * 160, 55, -160 + Math.cos(t * 0.08) * 60]; CAM.tgt = [0, 12, 40]; CAM.fov = 0.9;
+  renderFrame(CAM, 0);
+}
+function boot() {
+  canvas = $('gl');
+  if (!initGL(canvas)) { $('fail').hidden = false; return; }
+  try { initBuffers(); } catch (e) { $('fail').hidden = false; $('fail').textContent += ' ' + e; return; }
+  bindInput(); resize(); addEventListener('resize', resize);
+  $('rotSkip').onclick = () => { document.body.dataset.rot = 'skip'; };
+  try { const o = screen.orientation; if (o && o.lock) o.lock('landscape').catch(() => {}); } catch (e) {}
+  loadScenario(SCEN[4]); uploadTerrain(true);       // scenery behind the menu
+  Game.mode = 'menu'; document.body.dataset.mode = 'menu';
+  requestAnimationFrame(loop);
+}
+
+window.__G={Game,CAM,IN,startScenario,SCEN,FL,planeStats,frame:frame,renderFrame:renderFrame,set:c=>eval(c)};
+boot();
+})();
+</script>
+
+</body></html>
