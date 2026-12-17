@@ -1,0 +1,13 @@
+{
+  "background_color": "#ff9a00",
+  "dir": "ltr",
+  "display": "fullscreen",
+  "name": "Crash Lab Plane",
+  "orientation": "any",
+  "scope": "/",
+  "short_name": "CLP",
+  "start_url": "https://tiisam64-arch.github.io/Crash-Lab-Plane/",
+  "theme_color": "#000000",
+  "description": "A game that has physics of plane",
+  "lang": "en"
+}
