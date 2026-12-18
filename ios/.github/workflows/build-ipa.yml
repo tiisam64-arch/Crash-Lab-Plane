@@ -45,3 +45,4 @@ jobs:
         with:
           name: Crash-Plane-IPA
           path: Crash-Plane.ipa
+          compression-level: 0
