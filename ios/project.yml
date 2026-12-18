@@ -12,7 +12,7 @@ targets:
     sources:
       - path: CrashLabPlane.swift
       - path: AppDelegate.swift
-
+      - path: Assets.xcassets
     resources:
       - path: ../index.html
 
