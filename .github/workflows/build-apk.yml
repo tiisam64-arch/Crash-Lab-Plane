@@ -4,7 +4,12 @@ name: Build Crash Lab Plane APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+    paths:
+      - 'index.html'
+      - 'icons/**'
+      - '.github/workflows/build-apk.yml'
 
 jobs:
   build:
