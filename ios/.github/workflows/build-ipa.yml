@@ -12,7 +12,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
+      - name: Prepare iOS app icon
+        run: |
+          sips -z 1024 1024 icons/clp-512.png \
+            --out ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png 
       - name: Install XcodeGen
         run: brew install xcodegen
 
